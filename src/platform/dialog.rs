@@ -75,16 +75,25 @@ pub fn show_critical(msg: &str) {
 /// user drags are never corrected. Nothing matching means nothing is moved.
 #[cfg(windows)]
 fn center_when_found(wait: std::time::Duration, matches: impl Fn(isize) -> bool + Send + 'static) {
-    std::thread::spawn(move || {
-        let deadline = std::time::Instant::now() + wait;
-        while std::time::Instant::now() < deadline {
-            if let Some(hwnd) = first_window_matching(&matches) {
-                center(hwnd);
-                break;
+    // `Builder::spawn`, never `thread::spawn`: this runs under the panic
+    // hook's `show_critical` too, where a spawn panic (OS thread-creation
+    // failure) would become a panic inside the panic hook. A dialog that
+    // stays off-centre is cosmetic; the process must still exit.
+    if let Err(e) = std::thread::Builder::new()
+        .name("dialog-center".into())
+        .spawn(move || {
+            let deadline = std::time::Instant::now() + wait;
+            while std::time::Instant::now() < deadline {
+                if let Some(hwnd) = first_window_matching(&matches) {
+                    center(hwnd, &matches);
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(30));
             }
-            std::thread::sleep(std::time::Duration::from_millis(30));
-        }
-    });
+        })
+    {
+        tracing::warn!("dialog centering thread spawn failed: {e}");
+    }
 }
 
 /// The first top-level window `matches` accepts, in Z-order.
@@ -229,7 +238,7 @@ pub(crate) fn center_new_dialog(known: Vec<isize>) {
 /// Size and z-order are untouched and the window is not activated: the caller is
 /// centring a window it did not create.
 #[cfg(windows)]
-fn center(hwnd: isize) {
+fn center(hwnd: isize, matches: &dyn Fn(isize) -> bool) {
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
@@ -272,6 +281,13 @@ fn center(hwnd: isize) {
         };
         let x = area_x + (area_w - w).max(0) / 2;
         let y = area_y + (area_h - h).max(0) / 2;
+        // Re-verify immediately before moving: the handle was matched in an
+        // earlier poll, and a dialog destroyed (and its handle reused) in
+        // between must not be moved. This narrows the race to the call
+        // itself; it cannot eliminate it.
+        if !matches(hwnd.0 as isize) {
+            return;
+        }
         let _ = SetWindowPos(
             hwnd,
             None,
@@ -286,8 +302,12 @@ fn center(hwnd: isize) {
 
 /// Centre the app's own message box with this title once it appears.
 ///
-/// The class check keeps a same-titled window from another process from being
-/// moved by mistake.
+/// The class check narrows the match to a dialog-shaped window with this
+/// app's title, and [`center`] re-verifies the predicate immediately before
+/// moving anything. `#32770` is every process's dialog class, so neither
+/// check proves the window is ours — a same-titled dialog from another
+/// process could still match, which is why the move is position-only,
+/// never activation or resize.
 #[cfg(windows)]
 fn center_soon(title: String) {
     center_when_found(std::time::Duration::from_secs(2), move |hwnd| {
