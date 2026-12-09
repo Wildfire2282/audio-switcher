@@ -29,7 +29,6 @@ const MOD_WIN: u32 = 0x0008;
 /// Win32 `MOD_NOREPEAT`. Passed only at registration: without it the shell
 /// auto-repeats while the combination is held, so one press-and-hold fires the
 /// action many times a second (a held mute hotkey used to flap on and off).
-#[cfg(windows)]
 const MOD_NOREPEAT: u32 = 0x4000;
 
 /// Bit `action.id() - 1`, the per-action slot in the registration/pending masks.
@@ -40,7 +39,6 @@ const fn bit(action: HotkeyAction) -> u32 {
 
 /// Action ids currently registered on the pumping thread (survives until
 /// [`unregister_all`], which is what actually releases them).
-#[cfg(windows)]
 static REGISTERED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// Action ids whose `WM_HOTKEY` is waiting for the app loop (bitmask, so two
@@ -330,7 +328,6 @@ pub(crate) struct HotkeyError(pub Vec<(HotkeyAction, Hotkey)>);
 /// # Errors
 ///
 /// Returns [`HotkeyError`] listing every combination another program owns.
-#[cfg(windows)]
 pub(crate) fn register_all(bindings: &[(HotkeyAction, Hotkey)]) -> Result<(), HotkeyError> {
     use windows::Win32::UI::Input::KeyboardAndMouse::{HOT_KEY_MODIFIERS, RegisterHotKey};
     unregister_all();
@@ -365,14 +362,8 @@ pub(crate) fn register_all(bindings: &[(HotkeyAction, Hotkey)]) -> Result<(), Ho
     }
 }
 
-#[cfg(not(windows))]
-pub(crate) fn register_all(_bindings: &[(HotkeyAction, Hotkey)]) -> Result<(), HotkeyError> {
-    Ok(())
-}
-
 /// Release every combination [`register_all`] bound. Idempotent; must run on
 /// the registering thread.
-#[cfg(windows)]
 pub(crate) fn unregister_all() {
     use windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey;
     let mask = REGISTERED.swap(0, std::sync::atomic::Ordering::AcqRel);
@@ -389,11 +380,7 @@ pub(crate) fn unregister_all() {
     }
 }
 
-#[cfg(not(windows))]
-pub(crate) fn unregister_all() {}
-
 /// Record a `WM_HOTKEY` id for the app loop. Called by `pump`; never blocks.
-#[cfg(windows)]
 pub(crate) fn note_pending(id: i32) {
     if let Some(action) = HotkeyAction::from_id(id) {
         PENDING.fetch_or(bit(action), std::sync::atomic::Ordering::AcqRel);

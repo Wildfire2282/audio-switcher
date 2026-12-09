@@ -25,7 +25,6 @@ use windows::Win32::Media::Audio::{
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 
-#[cfg(windows)]
 static DEVICE_CHANGED: AtomicBool = AtomicBool::new(false);
 
 /// Event origin stamped on every endpoint-volume write made by this process.
@@ -36,7 +35,6 @@ pub(super) static SELF_EVENT_CONTEXT: windows::core::GUID =
     windows::core::GUID::from_u128(0x49d7f48d_e97d_46eb_b12d_565682a66a47);
 
 /// Returns and clears the device-change flag set by `IMMNotificationClient`.
-#[cfg(windows)]
 pub(super) fn take_device_changed() -> bool {
     DEVICE_CHANGED.swap(false, AtomicOrdering::AcqRel)
 }
@@ -47,17 +45,14 @@ pub(super) fn take_device_changed() -> bool {
 /// hotkey or menu action enumerates first), and consuming the flag there would
 /// leave the loop never latching the change — the menu then stays stale until
 /// an unrelated notification happens to arrive.
-#[cfg(windows)]
 pub(super) fn device_changed_pending() -> bool {
     DEVICE_CHANGED.load(AtomicOrdering::Acquire)
 }
 
 /// Set when endpoint volume/mute changed externally (media keys, other apps,
 /// system mixer). Our own event context is ignored by the callback.
-#[cfg(windows)]
 static VOLUME_CHANGED: AtomicBool = AtomicBool::new(false);
 
-#[cfg(windows)]
 /// Returns and clears the external volume-change flag.
 pub(super) fn take_volume_changed() -> bool {
     VOLUME_CHANGED.swap(false, AtomicOrdering::AcqRel)
@@ -73,7 +68,6 @@ pub(super) fn take_volume_changed() -> bool {
 /// `IUnknown` slots funnel into the shared `com_addref`/`com_release`
 /// helpers plus a per-class `QueryInterface`.
 // Hungarian `lpVtbl` matches the COM ABI naming used by the vtable structs.
-#[cfg(windows)]
 #[repr(C)]
 #[allow(non_snake_case)]
 struct ComHeader {
@@ -87,7 +81,6 @@ struct ComHeader {
 ///
 /// `header` must be a live leaked callback object (or null-checked by the
 /// caller): the refcount field is dereferenced unconditionally.
-#[cfg(windows)]
 unsafe fn com_addref(header: *mut ComHeader) -> u32 {
     // SAFETY: the caller upholds the Safety contract above.
     unsafe {
@@ -104,7 +97,6 @@ unsafe fn com_addref(header: *mut ComHeader) -> u32 {
 ///
 /// `header` must be a live leaked callback object whose refcount is at
 /// least 1 and which this call owns one reference to.
-#[cfg(windows)]
 unsafe fn com_release(header: *mut ComHeader) -> u32 {
     // SAFETY: the caller upholds the Safety contract above.
     unsafe {
@@ -125,9 +117,7 @@ unsafe fn com_release(header: *mut ComHeader) -> u32 {
 /// Notified by the audio engine whenever the endpoint volume or mute state
 /// changes (`IAudioEndpointVolumeCallback`). Only touches atomics so it is
 /// safe to invoke from any COM thread.
-#[cfg(windows)]
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolumeCallback_Vtbl;
-#[cfg(windows)]
 static VOLUME_CALLBACK_VTBL: IAudioEndpointVolumeCallback_Vtbl =
     IAudioEndpointVolumeCallback_Vtbl {
         base__: windows::core::IUnknown_Vtbl {
@@ -138,7 +128,6 @@ static VOLUME_CALLBACK_VTBL: IAudioEndpointVolumeCallback_Vtbl =
         OnNotify: volume_on_notify,
     };
 
-#[cfg(windows)]
 unsafe extern "system" fn volume_query_interface(
     this: *mut std::ffi::c_void,
     iid: *const windows::core::GUID,
@@ -166,20 +155,17 @@ unsafe extern "system" fn volume_query_interface(
     }
 }
 
-#[cfg(windows)]
 unsafe extern "system" fn volume_add_ref(this: *mut std::ffi::c_void) -> u32 {
     // SAFETY: the COM runtime only calls AddRef on a live object.
     unsafe { com_addref(this as *mut ComHeader) }
 }
 
-#[cfg(windows)]
 unsafe extern "system" fn volume_release(this: *mut std::ffi::c_void) -> u32 {
     // SAFETY: the COM runtime only calls Release on a live object, once per
     // reference it holds.
     unsafe { com_release(this as *mut ComHeader) }
 }
 
-#[cfg(windows)]
 unsafe extern "system" fn volume_on_notify(
     _this: *mut std::ffi::c_void,
     notify: *mut windows::Win32::Media::Audio::AUDIO_VOLUME_NOTIFICATION_DATA,
@@ -198,7 +184,6 @@ unsafe extern "system" fn volume_on_notify(
     S_OK
 }
 
-#[cfg(windows)]
 fn create_volume_callback() -> windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolumeCallback
 {
     use windows::core::Interface;
@@ -217,27 +202,21 @@ fn create_volume_callback() -> windows::Win32::Media::Audio::Endpoints::IAudioEn
 
 /// The volume callback object only touches atomics, so it may be invoked
 /// from any thread. The handle is owned by the MTA worker for process lifetime.
-#[cfg(windows)]
 struct VolumeCallbackHolder(
     #[allow(dead_code)] windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolumeCallback,
 );
-#[cfg(windows)]
 // SAFETY: see struct doc.
 unsafe impl Send for VolumeCallbackHolder {}
-#[cfg(windows)]
 // SAFETY: see struct doc.
 unsafe impl Sync for VolumeCallbackHolder {}
-#[cfg(windows)]
 static VOLUME_CALLBACK: std::sync::OnceLock<VolumeCallbackHolder> = std::sync::OnceLock::new();
 /// Endpoint id whose volume interface currently has the callback registered.
 /// `None` means (re-)registration is pending. Informational (tests/diag);
 /// the worker keeps its own live-instance state.
-#[cfg(windows)]
 pub(super) static VOLUME_NOTIFY_ID: Mutex<Option<String>> = Mutex::new(None);
 /// Set by `OnDefaultDeviceChanged` — the worker drops its live endpoint
 /// instance (killing the registration bound to it) and re-registers on the
 /// new default endpoint.
-#[cfg(windows)]
 static VOLUME_REREGISTER: AtomicBool = AtomicBool::new(false);
 
 /// Wakes the re-registration worker instead of it polling once a second.
@@ -246,7 +225,6 @@ static VOLUME_REREGISTER: AtomicBool = AtomicBool::new(false);
 /// re-reads [`VOLUME_REREGISTER`] under the same mutex: a signal sent outside
 /// the lock can land between the worker's flag check and its wait, which would
 /// leave the stale registration in place until the wait timed out.
-#[cfg(windows)]
 static REREG_CV: std::sync::LazyLock<(Mutex<()>, std::sync::Condvar)> =
     std::sync::LazyLock::new(|| (Mutex::new(()), std::sync::Condvar::new()));
 
@@ -260,7 +238,6 @@ static REREG_CV: std::sync::LazyLock<(Mutex<()>, std::sync::Condvar)> =
 /// `WasapiBackend::clear_cache`, the menu's "Refresh", raises it too.
 ///
 /// Raised under the mutex for the reason in [`REREG_CV`]'s doc.
-#[cfg(windows)]
 pub(super) fn request_volume_reregister() {
     let _guard = REREG_CV
         .0
@@ -279,7 +256,6 @@ pub(super) fn request_volume_reregister() {
 /// # Safety
 ///
 /// Must run on a thread with COM initialized (the MTA worker).
-#[cfg(windows)]
 unsafe fn activate_volume_callback() -> Result<(String, IAudioEndpointVolume), AudioError> {
     // SAFETY: the caller guarantees an initialized apartment on this thread.
     unsafe {
@@ -317,7 +293,6 @@ unsafe fn activate_volume_callback() -> Result<(String, IAudioEndpointVolume), A
 ///
 /// On default-device change (signaled via [`VOLUME_REREGISTER`]) the worker
 /// releases the old instance and registers on the new default endpoint.
-#[cfg(windows)]
 pub(super) fn spawn_volume_notify_worker() {
     static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     // Claim the spawn before attempting it: a check-then-act here let two
@@ -440,9 +415,7 @@ pub(super) fn spawn_volume_notify_worker() {
 /// Endpoint-notification client (`IMMNotificationClient`) as a manual COM
 /// object: same `ComHeader` layout as the volume callback, its own static
 /// vtable. Only flips atomics, so any COM thread may invoke it.
-#[cfg(windows)]
 use windows::Win32::Media::Audio::IMMNotificationClient_Vtbl;
-#[cfg(windows)]
 static DEVICE_NOTIFIER_VTBL: IMMNotificationClient_Vtbl = IMMNotificationClient_Vtbl {
     base__: windows::core::IUnknown_Vtbl {
         QueryInterface: device_query_interface,
@@ -456,7 +429,6 @@ static DEVICE_NOTIFIER_VTBL: IMMNotificationClient_Vtbl = IMMNotificationClient_
     OnPropertyValueChanged: device_on_property_changed,
 };
 
-#[cfg(windows)]
 unsafe extern "system" fn device_query_interface(
     this: *mut std::ffi::c_void,
     iid: *const windows::core::GUID,
@@ -483,20 +455,17 @@ unsafe extern "system" fn device_query_interface(
     }
 }
 
-#[cfg(windows)]
 unsafe extern "system" fn device_add_ref(this: *mut std::ffi::c_void) -> u32 {
     // SAFETY: the COM runtime only calls AddRef on a live object.
     unsafe { com_addref(this as *mut ComHeader) }
 }
 
-#[cfg(windows)]
 unsafe extern "system" fn device_release(this: *mut std::ffi::c_void) -> u32 {
     // SAFETY: the COM runtime only calls Release on a live object, once per
     // reference it holds.
     unsafe { com_release(this as *mut ComHeader) }
 }
 
-#[cfg(windows)]
 unsafe extern "system" fn device_on_state_changed(
     _this: *mut std::ffi::c_void,
     _device_id: windows::core::PCWSTR,
@@ -508,7 +477,6 @@ unsafe extern "system" fn device_on_state_changed(
     S_OK
 }
 
-#[cfg(windows)]
 unsafe extern "system" fn device_on_added(
     _this: *mut std::ffi::c_void,
     _device_id: windows::core::PCWSTR,
@@ -519,7 +487,6 @@ unsafe extern "system" fn device_on_added(
     S_OK
 }
 
-#[cfg(windows)]
 unsafe extern "system" fn device_on_removed(
     _this: *mut std::ffi::c_void,
     _device_id: windows::core::PCWSTR,
@@ -530,7 +497,6 @@ unsafe extern "system" fn device_on_removed(
     S_OK
 }
 
-#[cfg(windows)]
 unsafe extern "system" fn device_on_default_changed(
     _this: *mut std::ffi::c_void,
     flow: windows::Win32::Media::Audio::EDataFlow,
@@ -556,7 +522,6 @@ unsafe extern "system" fn device_on_default_changed(
 
 /// Whether a default-device notification changes the endpoint the volume
 /// callback is registered on.
-#[cfg(windows)]
 pub(super) fn tracks_volume_callback(
     flow: windows::Win32::Media::Audio::EDataFlow,
     role: windows::Win32::Media::Audio::ERole,
@@ -564,7 +529,6 @@ pub(super) fn tracks_volume_callback(
     flow == eRender && role == eMultimedia
 }
 
-#[cfg(windows)]
 unsafe extern "system" fn device_on_property_changed(
     _this: *mut std::ffi::c_void,
     _device_id: windows::core::PCWSTR,
@@ -581,7 +545,6 @@ unsafe extern "system" fn device_on_property_changed(
     S_OK
 }
 
-#[cfg(windows)]
 fn create_device_notifier() -> windows::Win32::Media::Audio::IMMNotificationClient {
     use windows::core::Interface;
     let header = Box::new(ComHeader {
@@ -597,7 +560,6 @@ fn create_device_notifier() -> windows::Win32::Media::Audio::IMMNotificationClie
     }
 }
 
-#[cfg(windows)]
 /// The objects a device-change registration needs for the process lifetime: the
 /// enumerator the callback was registered through, and the client it arrives at.
 ///
@@ -619,12 +581,10 @@ struct NotifierHolder {
     #[allow(dead_code)]
     notifier: IMMNotificationClient,
 }
-#[cfg(windows)]
 // SAFETY: the manual object only flips atomics; its methods are stateless
 // and thread-safe. Register is called once on the main STA thread; holding
 // the client for lifetime is sound.
 unsafe impl Send for NotifierHolder {}
-#[cfg(windows)]
 static NOTIFIER_HOLDER: Mutex<Option<NotifierHolder>> = Mutex::new(None);
 
 /// Register (or re-register) the endpoint-notification client.
@@ -635,7 +595,6 @@ static NOTIFIER_HOLDER: Mutex<Option<NotifierHolder>> = Mutex::new(None);
 /// registered before the old one is unregistered, so a failed attempt leaves
 /// the previous registration in place. Must run on the STA thread that pumps
 /// messages (`App` calls this from construction and from the menu's Refresh).
-#[cfg(windows)]
 pub(super) fn register_notification_client() -> bool {
     // SAFETY: CoCreateInstance and RegisterEndpointNotificationCallback are
     // valid on an initialized STA thread.

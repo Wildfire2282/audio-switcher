@@ -2,8 +2,7 @@
 //!
 //! Split by seam: [`default_device`] owns the raw `IPolicyConfig` switch, [`notify`]
 //! owns the COM callbacks and the self-write event context, and this file owns
-//! the backend itself - device cache, snapshot, volume/mute IO - plus the
-//! non-Windows stub.
+//! the backend itself - device cache, snapshot, volume/mute IO.
 //!
 //! Threading: the backend is used from the message-loop thread only.
 
@@ -11,31 +10,20 @@ use super::{AudioBackend, AudioDevice, AudioError, AudioSnapshot};
 use crate::config::{AppConfig, clamp_volume};
 use std::time::{Duration, Instant};
 
-#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
-#[cfg(windows)]
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-#[cfg(windows)]
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-#[cfg(windows)]
 use windows::Win32::Media::Audio::{
     DEVICE_STATE_ACTIVE, EDataFlow, IMMDevice, IMMDeviceCollection, IMMDeviceEnumerator,
     MMDeviceEnumerator, eCapture, eCommunications, eConsole, eMultimedia, eRender,
 };
-#[cfg(windows)]
 use windows::Win32::System::Com::StructuredStorage::PropVariantClear;
-#[cfg(windows)]
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, STGM_READ};
-#[cfg(windows)]
 use windows::Win32::System::Variant::VT_LPWSTR;
-#[cfg(windows)]
 mod default_device;
-#[cfg(windows)]
 mod notify;
 
-#[cfg(windows)]
 use default_device::set_default_endpoint_raw;
-#[cfg(windows)]
 use notify::{
     SELF_EVENT_CONTEXT, device_changed_pending, register_notification_client,
     request_volume_reregister, spawn_volume_notify_worker, take_device_changed,
@@ -43,7 +31,6 @@ use notify::{
 };
 
 /// The Windows WASAPI backend.
-#[cfg(windows)]
 #[derive(Debug)]
 pub struct WasapiBackend {
     cached: Option<Vec<AudioDevice>>,
@@ -59,7 +46,6 @@ pub struct WasapiBackend {
     _marker: std::marker::PhantomData<*const ()>,
 }
 
-#[cfg(windows)]
 impl WasapiBackend {
     /// Create a backend and register the endpoint notification client once.
     pub fn new() -> Self {
@@ -469,7 +455,6 @@ impl WasapiBackend {
     }
 }
 
-#[cfg(windows)]
 impl AudioBackend for WasapiBackend {
     fn fetch_snapshot_clamped(&mut self, cfg: &AppConfig) -> AudioSnapshot {
         WasapiBackend::fetch_snapshot_clamped(self, cfg)
@@ -580,71 +565,5 @@ impl AudioBackend for WasapiBackend {
     }
 }
 
-/// Real backend stub for non-Windows (compilation only).
-#[cfg(not(windows))]
-#[derive(Debug)]
-pub struct WasapiBackend {
-    cached: Option<Vec<AudioDevice>>,
-    cache_time: Option<Instant>,
-    // Shape parity with the Windows backend: `!Send` + `!Sync`, so the type
-    // cannot silently acquire thread mobility if the stub ever grows COM state.
-    _marker: std::marker::PhantomData<*const ()>,
-}
-#[cfg(not(windows))]
-impl WasapiBackend {
-    pub fn new() -> Self {
-        Self {
-            cached: None,
-            cache_time: None,
-            _marker: std::marker::PhantomData,
-        }
-    }
-    pub fn clear_cache(&mut self) {
-        self.cached = None;
-        self.cache_time = None;
-    }
-}
-#[cfg(not(windows))]
-impl AudioBackend for WasapiBackend {
-    fn enumerate_devices(&mut self) -> Result<Vec<AudioDevice>, AudioError> {
-        Ok(vec![])
-    }
-    fn get_default_device(&self) -> Option<AudioDevice> {
-        None
-    }
-    fn set_default_device(&mut self, _id: &str) -> Result<(), AudioError> {
-        Ok(())
-    }
-    fn enumerate_input_devices(&mut self) -> Result<Vec<AudioDevice>, AudioError> {
-        Ok(vec![])
-    }
-    fn get_default_input_device(&self) -> Option<AudioDevice> {
-        None
-    }
-    fn set_default_input_device(&mut self, _id: &str) -> Result<(), AudioError> {
-        Ok(())
-    }
-    fn set_volume(&mut self, _volume: u32) -> Result<(), AudioError> {
-        Ok(())
-    }
-    // `Err`, not a fabricated pair: a made-up reading would mark the mirror
-    // known on a platform with no endpoint to read.
-    fn get_volume_and_mute(&self) -> Result<(u32, bool), AudioError> {
-        Err(AudioError::Failed("WASAPI is Windows-only".into()))
-    }
-    fn set_mute(&mut self, _mute: bool) -> Result<(), AudioError> {
-        Ok(())
-    }
-    fn clamp_volume_if_needed(
-        &mut self,
-        _cfg: &AppConfig,
-    ) -> Result<Option<(u32, bool)>, AudioError> {
-        Ok(None)
-    }
-    fn clear_cache(&mut self) {
-        WasapiBackend::clear_cache(self);
-    }
-}
-
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests;

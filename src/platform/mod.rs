@@ -21,7 +21,6 @@ pub(crate) mod pump;
 pub(crate) mod shell;
 pub(crate) mod single_instance;
 pub(crate) mod theme;
-#[cfg(windows)]
 pub(crate) mod utf16;
 
 pub(crate) use autostart::{

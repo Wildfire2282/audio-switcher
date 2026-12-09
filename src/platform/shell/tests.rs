@@ -6,7 +6,6 @@
 
 use super::*;
 
-#[cfg(windows)]
 #[test]
 fn nul_terminated_requires_exactly_one_trailing_nul() {
     assert!(nul_terminated(&[0x61, 0x62, 0]));
@@ -42,7 +41,6 @@ fn url_scheme_gate() {
 /// instead of the system one; the resolver must always produce an absolute
 /// path under `System32`.
 #[test]
-#[cfg(windows)]
 fn system_tools_resolve_to_absolute_system32_paths() {
     for name in ["schtasks.exe", "SndVol.exe", "control.exe"] {
         let path = system32_exe(name).unwrap_or_else(|| panic!("{name}: no System32 path"));
@@ -58,7 +56,6 @@ fn system_tools_resolve_to_absolute_system32_paths() {
     }
 }
 
-#[cfg(windows)]
 mod centring {
     use super::*;
     use crate::platform::dialog::dialogs_on_screen;

@@ -23,8 +23,8 @@ pub enum InstanceError {
 
 /// RAII guard ensuring only one instance runs with the given `name`.
 ///
-/// The handle is stored as a raw `isize` (0 = nothing held) so the
-/// non-Windows stub needs no second struct shape.
+/// The handle is stored as a raw `isize` (0 = nothing held) so `Drop` needs
+/// no `HANDLE` wrapper type in scope.
 pub struct SingleInstanceGuard {
     handle: isize,
 }
@@ -46,7 +46,6 @@ impl SingleInstanceGuard {
     ///
     /// Returns the create-failed error when the OS primitive fails.
     pub fn acquire(name: &str) -> Result<Option<Self>, InstanceError> {
-        #[cfg(windows)]
         {
             use windows::Win32::Foundation::{E_INVALIDARG, ERROR_ALREADY_EXISTS, GetLastError};
             use windows::Win32::System::Threading::CreateMutexW;
@@ -77,17 +76,11 @@ impl SingleInstanceGuard {
                 handle: handle.0 as isize,
             }))
         }
-        #[cfg(not(windows))]
-        {
-            let _ = name;
-            Ok(Some(Self { handle: 0 }))
-        }
     }
 }
 
 impl Drop for SingleInstanceGuard {
     fn drop(&mut self) {
-        #[cfg(windows)]
         if self.handle != 0 {
             use windows::Win32::Foundation::{CloseHandle, HANDLE};
             // SAFETY: `handle` came from `CreateMutexW` in `acquire` and is
@@ -117,7 +110,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(windows)]
     fn interior_nul_name_is_rejected() {
         let rejected = SingleInstanceGuard::acquire("bad\0name");
         assert!(

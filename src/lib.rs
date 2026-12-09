@@ -10,6 +10,9 @@
 //! - `ui` — tray UI
 //! - `app` — runtime
 //!
+//! The crate is Windows-only: `platform` carries no `#[cfg(not(windows))]`
+//! stubs, and the `windows` dependency is target-gated in `Cargo.toml`.
+//!
 //! `platform` and `audio::wasapi` own every Win32 call, `ui` turns state into
 //! text and colour, `app` owns loop policy, and `platform` never invents UI
 //! text a caller did not hand it. `tests/architecture.rs` enforces that instead

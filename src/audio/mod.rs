@@ -39,7 +39,6 @@ pub enum AudioError {
     Failed(String),
 }
 
-#[cfg(windows)]
 impl From<windows::core::Error> for AudioError {
     fn from(e: windows::core::Error) -> Self {
         Self::Com {

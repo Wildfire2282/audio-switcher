@@ -5,7 +5,6 @@
 //! dialog. Contract: `shell`, `autostart` and `app` may call `show_msgbox`
 //! with text they own; dialog composes none of it.
 
-#[cfg(windows)]
 use super::utf16::wide_z;
 
 /// Show a warning box titled with the tool display name.
@@ -14,7 +13,6 @@ use super::utf16::wide_z;
 /// failure. Critical startup failures use `MB_TOPMOST` via
 /// [`show_critical`]; regular errors must not steal focus.
 pub(crate) fn show_msgbox(msg: &str) {
-    #[cfg(windows)]
     {
         use windows::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
         use windows::core::PCWSTR;
@@ -32,17 +30,12 @@ pub(crate) fn show_msgbox(msg: &str) {
             );
         }
     }
-    #[cfg(not(windows))]
-    {
-        let _ = msg;
-    }
 }
 
 /// Show a critical startup box that stays on top, then return.
 ///
 /// `pub` (not `pub(crate)`) because the binary entry dialogs init failures.
 pub fn show_critical(msg: &str) {
-    #[cfg(windows)]
     {
         use windows::Win32::UI::WindowsAndMessaging::{
             MB_ICONERROR, MB_OK, MB_TOPMOST, MessageBoxW,
@@ -62,10 +55,6 @@ pub fn show_critical(msg: &str) {
             );
         }
     }
-    #[cfg(not(windows))]
-    {
-        let _ = msg;
-    }
 }
 
 /// Move the first window `matches` accepts to its monitor's work-area centre.
@@ -73,7 +62,6 @@ pub fn show_critical(msg: &str) {
 /// One shot on a short-lived worker thread: polls for up to `wait`, centres once
 /// via `SetWindowPos` (size/z-order untouched), then the thread exits. Later
 /// user drags are never corrected. Nothing matching means nothing is moved.
-#[cfg(windows)]
 fn center_when_found(wait: std::time::Duration, matches: impl Fn(isize) -> bool + Send + 'static) {
     // `Builder::spawn`, never `thread::spawn`: this runs under the panic
     // hook's `show_critical` too, where a spawn panic (OS thread-creation
@@ -97,7 +85,6 @@ fn center_when_found(wait: std::time::Duration, matches: impl Fn(isize) -> bool 
 }
 
 /// The first top-level window `matches` accepts, in Z-order.
-#[cfg(windows)]
 fn first_window_matching(matches: &impl Fn(isize) -> bool) -> Option<isize> {
     use windows::Win32::Foundation::{FALSE, LPARAM, TRUE};
     use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
@@ -143,7 +130,6 @@ fn first_window_matching(matches: &impl Fn(isize) -> bool) -> Option<isize> {
 }
 
 /// The window's title, or an empty string when it has none.
-#[cfg(windows)]
 fn window_title(hwnd: isize) -> String {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
@@ -157,7 +143,6 @@ fn window_title(hwnd: isize) -> String {
 }
 
 /// Whether `hwnd`'s window class is `name`.
-#[cfg(windows)]
 fn class_is(hwnd: isize, name: &str) -> bool {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
@@ -170,7 +155,6 @@ fn class_is(hwnd: isize, name: &str) -> bool {
 }
 
 /// Whether `hwnd` is visible.
-#[cfg(windows)]
 fn is_visible(hwnd: isize) -> bool {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
@@ -183,7 +167,6 @@ fn is_visible(hwnd: isize) -> bool {
 ///
 /// Lets a caller tell the dialog its own launch produces from any dialog that
 /// was already there.
-#[cfg(windows)]
 #[must_use]
 pub(crate) fn dialogs_on_screen() -> Vec<isize> {
     use windows::Win32::Foundation::{LPARAM, TRUE};
@@ -226,7 +209,6 @@ pub(crate) fn dialogs_on_screen() -> Vec<isize> {
 /// a large display. Neither can be found by title: both titles are localized,
 /// and the mixer's even carries the device name. A window that was already on
 /// screen is never moved, so a foreign dialog cannot be caught by accident.
-#[cfg(windows)]
 pub(crate) fn center_new_dialog(known: Vec<isize>) {
     center_when_found(std::time::Duration::from_secs(3), move |hwnd| {
         is_visible(hwnd) && class_is(hwnd, "#32770") && !known.contains(&hwnd)
@@ -237,7 +219,6 @@ pub(crate) fn center_new_dialog(known: Vec<isize>) {
 ///
 /// Size and z-order are untouched and the window is not activated: the caller is
 /// centring a window it did not create.
-#[cfg(windows)]
 fn center(hwnd: isize, matches: &dyn Fn(isize) -> bool) {
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::Graphics::Gdi::{
@@ -308,7 +289,6 @@ fn center(hwnd: isize, matches: &dyn Fn(isize) -> bool) {
 /// check proves the window is ours — a same-titled dialog from another
 /// process could still match, which is why the move is position-only,
 /// never activation or resize.
-#[cfg(windows)]
 fn center_soon(title: String) {
     center_when_found(std::time::Duration::from_secs(2), move |hwnd| {
         class_is(hwnd, "#32770") && window_title(hwnd) == title

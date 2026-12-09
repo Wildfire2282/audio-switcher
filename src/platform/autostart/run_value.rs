@@ -20,25 +20,21 @@ pub(super) const RUN_APPROVED_KEY: &str =
 /// `StartupApproved` value meaning "enabled": the state byte `0x02` followed by
 /// a zeroed timestamp, which is what the shell writes for an entry it has never
 /// been asked to disable.
-#[cfg(windows)]
 pub(super) const STARTUP_APPROVED_ENABLED: [u8; 12] = [0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 /// A `WIN32_ERROR` as an IO error: it already renders the OS message, and
 /// `AutostartError`'s wording stays the same.
-#[cfg(windows)]
 fn win32_err(status: windows::Win32::Foundation::WIN32_ERROR) -> std::io::Error {
     std::io::Error::from_raw_os_error(status.0 as i32)
 }
 
 /// Whether the status is `ERROR_FILE_NOT_FOUND`, which for our calls means the
 /// key or value is simply absent.
-#[cfg(windows)]
 fn is_absent(status: windows::Win32::Foundation::WIN32_ERROR) -> bool {
     status == windows::Win32::Foundation::ERROR_FILE_NOT_FOUND
 }
 
 /// A registry operation that had to succeed.
-#[cfg(windows)]
 fn require_ok(
     status: windows::Win32::Foundation::WIN32_ERROR,
     map: fn(std::io::Error) -> AutostartError,
@@ -56,7 +52,6 @@ fn require_ok(
 /// value at its first space, so `C:\Program Files\...` would never start. The
 /// read-back only asks whether a value with our name exists, so an entry
 /// written earlier without quotes still counts as installed.
-#[cfg(windows)]
 pub(super) fn enable_run_value() -> Result<(), AutostartError> {
     use windows::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, REG_SZ, RegCloseKey, RegCreateKeyW, RegSetValueExW,
@@ -96,7 +91,6 @@ pub(super) fn enable_run_value() -> Result<(), AutostartError> {
 /// missing marker already means enabled. Without this, re-enabling autostart
 /// here would leave the entry switched off in the shell while the menu claimed
 /// otherwise.
-#[cfg(windows)]
 fn enable_startup_approved() {
     use windows::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_BINARY, RegCloseKey, RegOpenKeyExW,
@@ -143,7 +137,6 @@ fn enable_startup_approved() {
 }
 
 /// Remove the current-user `Run` value; an absent key or value is success.
-#[cfg(windows)]
 pub(super) fn disable_run_value() -> Result<(), AutostartError> {
     use windows::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, RegCloseKey, RegDeleteValueW, RegOpenKeyExW,
@@ -202,7 +195,6 @@ pub(super) enum RunEntry {
 ///
 /// `Err` is a read failure: the menu grays the group out rather than guessing,
 /// so a key it cannot open must not read as "off".
-#[cfg(windows)]
 pub(super) fn run_value_state() -> Result<RunEntry, std::io::Error> {
     use windows::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
@@ -253,7 +245,6 @@ pub(super) fn run_value_state() -> Result<RunEntry, std::io::Error> {
 ///
 /// A missing key, a missing value, or a value with no state byte all read as
 /// enabled: that is the shell's own default when there is nothing to remember.
-#[cfg(windows)]
 fn startup_approved_enabled() -> Result<bool, std::io::Error> {
     use windows::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
@@ -344,25 +335,6 @@ pub(super) fn startup_approved_state(data: &[u8]) -> bool {
     data.first().is_none_or(|state| (*state & 1) == 0)
 }
 
-#[cfg(not(windows))]
-pub(super) fn enable_run_value() -> Result<(), AutostartError> {
-    Err(AutostartError::Enable(std::io::Error::other(
-        "the logon Run value is Windows-only",
-    )))
-}
-
-#[cfg(not(windows))]
-pub(super) fn disable_run_value() -> Result<(), AutostartError> {
-    Err(AutostartError::Disable(std::io::Error::other(
-        "the logon Run value is Windows-only",
-    )))
-}
-
-#[cfg(not(windows))]
-pub(super) fn run_value_state() -> Result<RunEntry, std::io::Error> {
-    Err(std::io::Error::other("the logon Run value is Windows-only"))
-}
-
 /// Apply the current-user `Run` value, then drop the pre-scheme names.
 ///
 /// [`enable_run_value`]/[`disable_run_value`] replace what `auto-launch` did for
@@ -387,7 +359,6 @@ pub(super) fn set_run_value(enable: bool) -> Result<(), AutostartError> {
 
 /// Best effort: failures are logged, never fatal.
 pub(super) fn cleanup_legacy_keys() {
-    #[cfg(windows)]
     {
         use windows::Win32::System::Registry::{
             HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, RegCloseKey, RegDeleteValueW, RegOpenKeyExW,

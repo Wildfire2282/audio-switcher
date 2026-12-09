@@ -9,7 +9,6 @@
 /// English and logs. Never panics.
 #[must_use]
 pub(crate) fn system_locale_name() -> String {
-    #[cfg(windows)]
     {
         use windows::Win32::Globalization::GetUserDefaultLocaleName;
         // LOCALE_NAME_MAX_LENGTH (85) including the NUL.
@@ -23,9 +22,5 @@ pub(crate) fn system_locale_name() -> String {
         let slice = &buf[..len];
         let end = slice.iter().position(|&c| c == 0).unwrap_or(len);
         String::from_utf16_lossy(&slice[..end])
-    }
-    #[cfg(not(windows))]
-    {
-        String::new()
     }
 }

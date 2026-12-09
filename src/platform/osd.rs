@@ -33,7 +33,6 @@ pub(crate) const VISIBLE_MS: u64 = 2000;
 /// Anchor rectangle in physical screen pixels: `(x, y, width, height)`.
 pub(crate) type Anchor = (i32, i32, i32, i32);
 
-#[cfg(windows)]
 mod win {
     use super::{Anchor, OsdContent};
     use std::cell::RefCell;
@@ -369,24 +368,4 @@ mod win {
     mod tests;
 }
 
-#[cfg(windows)]
 pub(crate) use win::OsdOverlay;
-
-#[cfg(not(windows))]
-pub(crate) struct OsdOverlay {
-    /// Same `!Send` marker as the real overlay, so the type keeps one shape.
-    _marker: std::marker::PhantomData<*const ()>,
-}
-
-#[cfg(not(windows))]
-impl OsdOverlay {
-    /// Always `None` on non-Windows.
-    #[must_use]
-    pub(crate) fn new() -> Option<Self> {
-        None
-    }
-
-    pub(crate) fn show(&mut self, _content: OsdContent, _anchor: Option<Anchor>) {}
-
-    pub(crate) fn hide(&self) {}
-}

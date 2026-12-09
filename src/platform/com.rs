@@ -5,7 +5,6 @@
 
 use thiserror::Error;
 
-#[cfg(windows)]
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 
 /// COM initialization failure (STA model declared explicitly).
@@ -24,7 +23,6 @@ pub enum ComError {
 /// `CoInitializeEx`.
 #[derive(Debug)]
 pub struct ComGuard {
-    #[cfg(windows)]
     _private: (),
     /// Marker to make `ComGuard` !Send + !Sync (STA thread-affine).
     _marker: std::marker::PhantomData<*const ()>,
@@ -40,7 +38,6 @@ impl ComGuard {
     /// Returns the init-failed error when `CoInitializeEx` fails.
     #[must_use = "a failed COM init must exit the process, never be ignored"]
     pub fn init() -> Result<Self, ComError> {
-        #[cfg(windows)]
         {
             // SAFETY: CoInitializeEx on this thread, which has not initialized
             // COM yet. Every success — including `S_FALSE` ("already
@@ -53,7 +50,6 @@ impl ComGuard {
             }
         }
         Ok(Self {
-            #[cfg(windows)]
             _private: (),
             _marker: std::marker::PhantomData,
         })
@@ -62,7 +58,6 @@ impl ComGuard {
 
 impl Drop for ComGuard {
     fn drop(&mut self) {
-        #[cfg(windows)]
         {
             // SAFETY: balances successful CoInitializeEx in init().
             unsafe {

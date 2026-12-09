@@ -109,7 +109,6 @@ pub(super) fn key_name() -> Option<&'static str> {
     TEST_KEY.with(std::cell::Cell::get)
 }
 
-#[cfg(windows)]
 fn isolated_key() -> impl Drop {
     struct Reset;
     impl Drop for Reset {
@@ -228,17 +227,11 @@ pub(super) fn run_write(enable: bool) -> Option<Result<(), AutostartError>> {
 }
 
 fn output(code: i32, stdout: &[u8], stderr: &[u8]) -> std::io::Result<(i32, std::process::Output)> {
-    #[cfg(not(windows))]
-    use std::os::unix::process::ExitStatusExt;
-    #[cfg(windows)]
     use std::os::windows::process::ExitStatusExt;
     Ok((
         code,
         std::process::Output {
-            #[cfg(windows)]
             status: std::process::ExitStatus::from_raw(code as u32),
-            #[cfg(not(windows))]
-            status: std::process::ExitStatus::from_raw(code),
             stdout: stdout.to_vec(),
             stderr: stderr.to_vec(),
         },
@@ -420,7 +413,6 @@ fn helper_switch_is_not_a_normal_launch() {
 }
 
 #[test]
-#[cfg(windows)]
 fn describe_carries_exit_code_and_tool_output() {
     // The detail is what makes a failed `schtasks` diagnosable; a bare exit
     // code was the whole story before.
@@ -438,7 +430,6 @@ fn describe_carries_exit_code_and_tool_output() {
 /// Reads the registry directly (rather than through the module's own helpers)
 /// so the assertions can pin the stored format: a `REG_SZ` command with its
 /// terminator, and the twelve-byte Task Manager marker.
-#[cfg(windows)]
 fn read_registry_value(subkey: &str, name: &str) -> std::io::Result<Option<Vec<u8>>> {
     use windows::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
@@ -512,7 +503,6 @@ fn read_registry_value(subkey: &str, name: &str) -> std::io::Result<Option<Vec<u
 }
 
 #[test]
-#[cfg(windows)]
 #[ignore = "writes an isolated HKCU Run test value; run explicitly"]
 fn run_value_round_trip() {
     let _gate = crate::INTEGRATION_GATE
@@ -628,7 +618,6 @@ fn startup_approved_state_follows_the_state_byte() {
 }
 
 #[test]
-#[cfg(windows)]
 #[ignore = "runs real schtasks against an isolated test task; run explicitly"]
 fn the_task_round_trip_respects_the_helper_boundary() {
     let _gate = crate::INTEGRATION_GATE

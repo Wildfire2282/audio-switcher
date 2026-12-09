@@ -11,7 +11,6 @@
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::core::{GUID, HRESULT, Interface, PCWSTR};
 
-#[cfg(windows)]
 type SetDefaultEndpointFn =
     unsafe extern "system" fn(*mut std::ffi::c_void, PCWSTR, i32) -> HRESULT;
 /// Set the default endpoint through undocumented `IPolicyConfig` interfaces.
@@ -27,7 +26,6 @@ type SetDefaultEndpointFn =
 /// slot are null-checked before the call (the QueryInterface slot and the
 /// Release slot as well as the primary offset), and a candidate whose IID
 /// `QueryInterface` refuses is skipped rather than called blind.
-#[cfg(windows)]
 pub(super) unsafe fn set_default_endpoint_raw(
     device_id: &str,
     role: i32,

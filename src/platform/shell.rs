@@ -82,12 +82,10 @@ pub(crate) enum ShellError {
 /// `ShellExecuteW` reads to the first NUL, so a buffer that violates this is
 /// an out-of-bounds read waiting for a caller — checked at runtime (these are
 /// short, user-action-only strings) rather than trusted to a comment.
-#[cfg(windows)]
 fn nul_terminated(w: &[u16]) -> bool {
     matches!(w.last(), Some(0)) && !w[..w.len() - 1].contains(&0)
 }
 
-#[cfg(windows)]
 fn shell_execute_with_verb(
     verb: &str,
     target_w: &[u16],
@@ -124,7 +122,6 @@ fn shell_execute_with_verb(
     }
 }
 
-#[cfg(windows)]
 fn shell_execute(target_w: &[u16], params_w: Option<&[u16]>) -> Result<(), ShellError> {
     shell_execute_with_verb("open", target_w, params_w)
 }
@@ -139,19 +136,8 @@ fn shell_execute(target_w: &[u16], params_w: Option<&[u16]>) -> Result<(), Shell
 /// # Errors
 ///
 /// [`ShellError::Execute`] with the raw `ShellExecuteW` code.
-#[cfg(windows)]
 pub(crate) fn execute_runas(target_w: &[u16], params_w: &[u16]) -> Result<(), ShellError> {
     shell_execute_with_verb("runas", target_w, Some(params_w))
-}
-
-/// Non-Windows stub: elevation has no equivalent here.
-#[cfg(not(windows))]
-pub(crate) fn execute_runas(target_w: &[u16], params_w: &[u16]) -> Result<(), ShellError> {
-    let _ = params_w;
-    Err(ShellError::Execute {
-        target: String::from_utf16_lossy(target_w),
-        code: 0,
-    })
 }
 
 /// Explicit working directory for `ShellExecuteW`: `System32`, falling back to
@@ -159,14 +145,12 @@ pub(crate) fn execute_runas(target_w: &[u16], params_w: &[u16]) -> Result<(), Sh
 ///
 /// Not the portable exe's folder: the shell's DLL search includes the working
 /// directory, and that folder is user-writable.
-#[cfg(windows)]
 fn working_dir_wide() -> Vec<u16> {
     let dir =
         system32_dir().map_or_else(|| r"C:\".to_string(), |p| p.to_string_lossy().to_string());
     super::utf16::wide_z(&dir)
 }
 
-#[cfg(windows)]
 fn wide_nul(s: &str) -> Result<Vec<u16>, ShellError> {
     if s.contains('\0') {
         return Err(ShellError::InteriorNul);
@@ -179,7 +163,6 @@ fn wide_nul(s: &str) -> Result<Vec<u16>, ShellError> {
 /// `err_msg` is the caller's, like the other openers here: the wording follows
 /// the UI language, which this layer does not own.
 pub(crate) fn open_url(url: &Url, err_msg: &str) {
-    #[cfg(windows)]
     {
         let target = match wide_nul(url.as_str()) {
             Ok(w) => w,
@@ -194,10 +177,6 @@ pub(crate) fn open_url(url: &Url, err_msg: &str) {
             crate::platform::dialog::show_msgbox(err_msg);
         }
     }
-    #[cfg(not(windows))]
-    {
-        let _ = (url, err_msg);
-    }
 }
 
 /// Full path to `%SystemRoot%\System32`.
@@ -206,7 +185,6 @@ pub(crate) fn open_url(url: &Url, err_msg: &str) {
 /// own directory first, and this exe is portable — a writable folder beside it
 /// could hold a same-named `schtasks.exe` or `SndVol.exe`. In the elevated
 /// autostart helper that would run the planted binary with administrator rights.
-#[cfg(windows)]
 #[must_use]
 pub(crate) fn system32_dir() -> Option<std::path::PathBuf> {
     use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
@@ -224,25 +202,10 @@ pub(crate) fn system32_dir() -> Option<std::path::PathBuf> {
     )))
 }
 
-/// Non-Windows stub: there is no `System32` to resolve.
-#[cfg(not(windows))]
-#[must_use]
-pub(crate) fn system32_dir() -> Option<std::path::PathBuf> {
-    None
-}
-
 /// Full path to a system executable in [`system32_dir`].
-#[cfg(windows)]
 #[must_use]
 pub(crate) fn system32_exe(name: &str) -> Option<std::path::PathBuf> {
     system32_dir().map(|dir| dir.join(name))
-}
-
-/// Non-Windows stub: there is no `System32` to resolve.
-#[cfg(not(windows))]
-#[must_use]
-pub(crate) fn system32_exe(_name: &str) -> Option<std::path::PathBuf> {
-    None
 }
 
 /// Launch a system tool through the shell and centre the dialog it opens.
@@ -250,7 +213,6 @@ pub(crate) fn system32_exe(_name: &str) -> Option<std::path::PathBuf> {
 /// Both tools open at a remembered or default position (the volume mixer lands
 /// at `0,0`), which is a corner on a large display; centring them matches the
 /// app's own dialogs. Failures surface `err_msg`.
-#[cfg(windows)]
 fn open_system_tool(target: &str, params: Option<&str>, err_msg: &str, what: &str) {
     let (Ok(target_w), Ok(params_w)) = (wide_nul(target), params.map(wide_nul).transpose()) else {
         tracing::warn!("{what} validation failed");
@@ -270,7 +232,6 @@ fn open_system_tool(target: &str, params: Option<&str>, err_msg: &str, what: &st
 
 /// Open the system volume mixer. `err_msg` is shown when launching fails.
 pub(crate) fn open_volume_mixer(err_msg: &str) {
-    #[cfg(windows)]
     {
         let Some(target) = system32_exe("SndVol.exe") else {
             tracing::warn!("open_volume_mixer: System32 path unavailable");
@@ -280,13 +241,10 @@ pub(crate) fn open_volume_mixer(err_msg: &str) {
         let target = target.to_string_lossy();
         open_system_tool(target.as_ref(), None, err_msg, "open_volume_mixer");
     }
-    #[cfg(not(windows))]
-    let _ = err_msg;
 }
 
 /// Open the system sound settings. `err_msg` is shown when launching fails.
 pub(crate) fn open_sound_settings(err_msg: &str) {
-    #[cfg(windows)]
     {
         let Some(target) = system32_exe("control.exe") else {
             tracing::warn!("open_sound_settings: System32 path unavailable");
@@ -301,8 +259,6 @@ pub(crate) fn open_sound_settings(err_msg: &str) {
             "open_sound_settings",
         );
     }
-    #[cfg(not(windows))]
-    let _ = err_msg;
 }
 
 /// Open a folder in Explorer. `err_msg` is shown when launching fails.
@@ -310,7 +266,6 @@ pub(crate) fn open_sound_settings(err_msg: &str) {
 /// The folder is created first so opening the config folder never fails on a
 /// fresh install. Contract: callers pass the folder; shell owns no config state.
 pub(crate) fn open_folder(dir: &std::path::Path, err_msg: &str) {
-    #[cfg(windows)]
     {
         if let Err(e) = std::fs::create_dir_all(dir) {
             tracing::warn!("open_folder create_dir_all failed: {e}");
@@ -329,11 +284,6 @@ pub(crate) fn open_folder(dir: &std::path::Path, err_msg: &str) {
                 crate::platform::dialog::show_msgbox(err_msg);
             }
         }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = dir;
-        let _ = err_msg;
     }
 }
 

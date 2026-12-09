@@ -126,7 +126,6 @@ impl<B: AudioBackend> App<B> {
         if event.delta == 0 {
             return;
         }
-        #[cfg(windows)]
         {
             // EarTrumpet-style hover gate: the cursor must have been over the
             // icon when the notch was made, which is why the gate judges the

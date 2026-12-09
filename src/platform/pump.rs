@@ -10,17 +10,14 @@
 pub(crate) const PUMP_IDLE_MS: u32 = 15_000;
 
 /// Posted to the wake window to end a message wait early.
-#[cfg(windows)]
 const WAKE_MESSAGE: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 1;
 
 /// Pause after a failed message wait.
 ///
 /// A failed wait returns at once, so without this the loop would spin a core at
 /// 100% while everything still appeared to work.
-#[cfg(windows)]
 const WAIT_FAILURE_BACKOFF: std::time::Duration = std::time::Duration::from_millis(50);
 
-#[cfg(windows)]
 mod wake {
     use std::sync::Once;
     use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
@@ -150,7 +147,6 @@ mod wake {
 }
 
 /// Create the wake window. Call once, from the UI thread, before the loop.
-#[cfg(windows)]
 pub(crate) fn init_wake_channel() {
     wake::init();
 }
@@ -158,32 +154,15 @@ pub(crate) fn init_wake_channel() {
 /// Thread that owns the message loop's window, `None` when it could not be
 /// created. Callers pass it to Win32 APIs that otherwise answer for the
 /// foreground thread (see `mouse_hook`'s menu-mode check).
-#[cfg(windows)]
 pub(crate) fn ui_thread_id() -> Option<u32> {
     wake::ui_thread_id()
 }
 
-/// No message loop window off Windows.
-#[cfg(not(windows))]
-pub(crate) fn ui_thread_id() -> Option<u32> {
-    None
-}
-
-/// Create the wake window. Call once, from the UI thread, before the loop.
-#[cfg(not(windows))]
-pub(crate) fn init_wake_channel() {}
-
 /// End a message wait from any thread: the audio callbacks run off the loop
 /// thread and this is how they reach it.
-#[cfg(windows)]
 pub(crate) fn wake() {
     wake::wake();
 }
-
-/// End a message wait from any thread: the audio callbacks run off the loop
-/// thread and this is how they reach it.
-#[cfg(not(windows))]
-pub(crate) fn wake() {}
 
 /// Drain pending Win32 messages without blocking.
 ///
@@ -191,7 +170,6 @@ pub(crate) fn wake() {}
 /// is a thread message, so `DispatchMessageW` drops it, and a loop that ignored
 /// it would run on with nothing left to wait for.
 pub(crate) fn pump_messages() -> bool {
-    #[cfg(windows)]
     {
         use windows::Win32::UI::WindowsAndMessaging::{
             DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage, WM_HOTKEY, WM_QUIT,
@@ -228,10 +206,6 @@ pub(crate) fn pump_messages() -> bool {
         }
         true
     }
-    #[cfg(not(windows))]
-    {
-        true
-    }
 }
 
 /// Block until input or a wake arrives, or `timeout_ms` elapses.
@@ -244,7 +218,6 @@ pub(crate) fn pump_messages() -> bool {
 /// the retrieval can happen. A signal raised from inside the hook procedure
 /// could not help — it runs only after the wake it would be trying to cause.
 pub(crate) fn wait_for_input(timeout_ms: u32) {
-    #[cfg(windows)]
     {
         use windows::Win32::Foundation::WAIT_FAILED;
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -263,13 +236,10 @@ pub(crate) fn wait_for_input(timeout_ms: u32) {
             std::thread::sleep(WAIT_FAILURE_BACKOFF);
         }
     }
-    #[cfg(not(windows))]
-    std::thread::sleep(std::time::Duration::from_millis(u64::from(timeout_ms)));
 }
 
 /// Post `Quit`, ending the message loop.
 pub(crate) fn quit() {
-    #[cfg(windows)]
     {
         use windows::Win32::UI::WindowsAndMessaging::PostQuitMessage;
         // SAFETY: Posts quit to the calling thread's queue; always safe.

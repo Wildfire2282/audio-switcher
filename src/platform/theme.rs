@@ -5,7 +5,6 @@
 //! accent colour live in the registry the crate already opens for autostart, so
 //! this costs no new dependency and no new `windows` feature.
 
-#[cfg(windows)]
 use super::utf16::wide_z;
 
 /// Shell appearance the overlay mirrors.
@@ -18,16 +17,13 @@ pub(crate) struct Appearance {
 }
 
 /// `HKCU` subkey holding the shell theme switches.
-#[cfg(windows)]
 const KEY_PERSONALIZE: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 /// `HKCU` subkey holding the accent colour (an `ABGR` DWORD).
-#[cfg(windows)]
 const KEY_DWM: &str = r"SOFTWARE\Microsoft\Windows\DWM";
 
 /// Values that cannot be read fall back to the dark theme with no accent — the
 /// appearance the overlay had before it became theme-aware.
 pub(crate) fn appearance() -> Appearance {
-    #[cfg(windows)]
     {
         Appearance {
             // Absent value ⇒ dark, matching the fallback above.
@@ -35,17 +31,9 @@ pub(crate) fn appearance() -> Appearance {
             accent: read_dword(KEY_DWM, "AccentColor").map(accent_from_abgr),
         }
     }
-    #[cfg(not(windows))]
-    {
-        Appearance {
-            light: false,
-            accent: None,
-        }
-    }
 }
 
 /// Unpack the registry's `0xAABBGGRR` accent into `(r, g, b)`.
-#[cfg(windows)]
 fn accent_from_abgr(raw: u32) -> (u8, u8, u8) {
     // Masked to a byte before narrowing, so the fallback never fires.
     let byte = |shift: u32| u8::try_from((raw >> shift) & 0xFF).unwrap_or(0);
@@ -56,7 +44,6 @@ fn accent_from_abgr(raw: u32) -> (u8, u8, u8) {
 ///
 /// `None` covers every "not configured" case: missing key, missing value, a
 /// value of another type, or a failed read.
-#[cfg(windows)]
 fn read_dword(subkey: &str, value: &str) -> Option<u32> {
     use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA};
     use windows::Win32::System::Registry::{
@@ -140,7 +127,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg(windows)]
     fn accent_unpacks_low_byte_first() {
         // The Windows default accent `#0078D4`, as the shell stores it.
         assert_eq!(accent_from_abgr(0xFFD4_7800), (0x00, 0x78, 0xD4));

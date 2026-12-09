@@ -29,7 +29,6 @@ pub(crate) struct WheelEvent {
 ///
 /// Coordinates are signed: a monitor left of or above the primary screen has
 /// negative ones.
-#[cfg(any(windows, test))]
 #[must_use]
 #[allow(clippy::cast_sign_loss)]
 fn pack_point(x: i32, y: i32) -> i64 {
@@ -43,14 +42,12 @@ fn unpack_point(raw: i64) -> (i32, i32) {
 }
 
 /// Whether a mouse button went down since the last poll.
-#[cfg(windows)]
 static CLICKED: AtomicBool = AtomicBool::new(false);
 
 /// Whether `msg` is a mouse button going down.
 ///
 /// Client and non-client downs both count: a click on a title bar, border or
 /// scrollbar is still a click. Button ups, moves and the wheel are not.
-#[cfg(windows)]
 fn is_button_down(msg: u32) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{
         WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_NCLBUTTONDOWN, WM_NCMBUTTONDOWN, WM_NCRBUTTONDOWN,
@@ -78,7 +75,6 @@ fn is_button_down(msg: u32) -> bool {
 /// The thread id is passed explicitly: `GetGUIThreadInfo(0, ..)` answers for
 /// the *foreground* thread, so it also reports another application's open menu
 /// and would drop a wheel roll meant for the tray.
-#[cfg(windows)]
 fn in_menu_mode() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{
         GUI_INMENUMODE, GUITHREADINFO, GUITHREADINFO_FLAGS, GetGUIThreadInfo,
@@ -105,7 +101,6 @@ fn in_menu_mode() -> bool {
 /// points to a valid `MSLLHOOKSTRUCT` (only then is it dereferenced, and a null
 /// `l_param` skips the harvest); other codes skip straight to forwarding.
 /// `CallNextHookEx` is always safe to call.
-#[cfg(windows)]
 unsafe extern "system" fn hook_proc(
     n_code: i32,
     w_param: windows::Win32::Foundation::WPARAM,
@@ -144,7 +139,7 @@ unsafe extern "system" fn hook_proc(
 /// `Option<WheelHook>` and that option is what prevents a second install.
 // The `PhantomData<*const ()>` makes it `!Send` — HHOOK is thread-affine.
 pub(crate) struct WheelHook {
-    /// `0` means no hook (the non-Windows stub, and nothing else).
+    /// `0` means no hook installed.
     handle: isize,
     _marker: std::marker::PhantomData<*const ()>,
 }
@@ -155,7 +150,6 @@ impl WheelHook {
     /// Returns `None` on Windows if `SetWindowsHookExW` fails.
     #[must_use]
     pub(crate) fn install() -> Option<Self> {
-        #[cfg(windows)]
         {
             // SAFETY: WH_MOUSE_LL is process-global, hook_proc has correct signature.
             let hook = unsafe {
@@ -176,13 +170,6 @@ impl WheelHook {
                 Ok(_) => None,
             }
         }
-        #[cfg(not(windows))]
-        {
-            Some(Self {
-                handle: 0,
-                _marker: std::marker::PhantomData,
-            })
-        }
     }
 }
 
@@ -191,7 +178,6 @@ impl Drop for WheelHook {
         if self.handle == 0 {
             return;
         }
-        #[cfg(windows)]
         {
             // SAFETY: `handle` came from SetWindowsHookExW on this thread and
             // is unhooked exactly once, here.
@@ -227,18 +213,11 @@ pub(crate) fn take_wheel_event() -> Option<WheelEvent> {
 /// Atomically take the pending click flag: did a mouse button go down?
 ///
 /// One flag covers every button — the overlay only needs "a click happened".
-#[cfg(windows)]
 pub(crate) fn take_click() -> bool {
     CLICKED.swap(false, Ordering::AcqRel)
 }
 
-#[cfg(not(windows))]
-pub(crate) fn take_click() -> bool {
-    false
-}
-
 /// Whether the UTF-16 window class `class_name` matches a known taskbar or tray window.
-#[cfg(any(windows, test))]
 fn is_tray_class_name(class_name: &[u16]) -> bool {
     const TRAY_CLASSES: &[&str] = &[
         "Shell_TrayWnd",
@@ -254,7 +233,6 @@ fn is_tray_class_name(class_name: &[u16]) -> bool {
         .any(|target| target.encode_utf16().eq(class_name.iter().copied()))
 }
 
-#[cfg(windows)]
 fn is_tray_class(hwnd: windows::Win32::Foundation::HWND) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
 
@@ -269,7 +247,6 @@ fn is_tray_class(hwnd: windows::Win32::Foundation::HWND) -> bool {
     is_tray_class_name(&buf[..len])
 }
 
-#[cfg(windows)]
 fn is_tray_or_taskbar_at(pt: windows::Win32::Foundation::POINT) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, WindowFromPoint};
 
@@ -293,7 +270,6 @@ fn is_tray_or_taskbar_at(pt: windows::Win32::Foundation::POINT) -> bool {
 /// and the cursor can move between the notch and the poll.
 ///
 /// Returns `None` when the tray rect is unavailable.
-#[cfg(windows)]
 pub(crate) fn cursor_over_tray(
     wrapper: &crate::ui::tray::TrayWrapper,
     at: (i32, i32),
@@ -312,18 +288,10 @@ pub(crate) fn cursor_over_tray(
     }))
 }
 
-#[cfg(not(windows))]
-pub(crate) fn cursor_over_tray(
-    _wrapper: &crate::ui::tray::TrayWrapper,
-    _at: (i32, i32),
-) -> Option<bool> {
-    Some(false)
-}
-
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod click_tests;
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod wake_latency_tests;
 
 #[cfg(test)]

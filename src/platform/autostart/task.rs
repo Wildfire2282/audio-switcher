@@ -101,7 +101,6 @@ pub(super) fn run_helper(action: &str) -> Result<(), AutostartError> {
     if let Some(result) = super::tests::helper_result(action) {
         return result;
     }
-    #[cfg(windows)]
     {
         let exe = get_exe_path().map_err(AutostartError::NoExePath)?;
         let target = crate::platform::utf16::wide_z(&exe.to_string_lossy());
@@ -114,14 +113,6 @@ pub(super) fn run_helper(action: &str) -> Result<(), AutostartError> {
                 action: "helper",
                 detail: "executable path contains an interior NUL".to_string(),
             },
-        })
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = action;
-        Err(AutostartError::Task {
-            action: "helper",
-            detail: "unsupported platform".to_string(),
         })
     }
 }
@@ -296,7 +287,6 @@ pub(super) fn describe(out: &std::process::Output) -> String {
 /// Resolved under `System32` rather than by bare name: `CreateProcessW` searches
 /// this process's own (writable, portable) folder first, and the elevated helper
 /// would run a planted `schtasks.exe` with administrator rights.
-#[cfg(windows)]
 fn run_schtasks(args: &[&str]) -> std::io::Result<std::process::Output> {
     use std::os::windows::process::CommandExt;
     /// Keep the console app from flashing a window over the tray.
@@ -311,12 +301,4 @@ fn run_schtasks(args: &[&str]) -> std::io::Result<std::process::Output> {
         .args(args)
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-}
-
-#[cfg(not(windows))]
-fn run_schtasks(_args: &[&str]) -> std::io::Result<std::process::Output> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "schtasks is Windows-only",
-    ))
 }
