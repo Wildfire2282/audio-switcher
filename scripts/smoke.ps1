@@ -16,6 +16,8 @@ if ($Fast -and $GateOnly) { throw "-Fast and -GateOnly are mutually exclusive (i
 if ($TestFilter -and -not $Fast) { throw "-TestFilter requires -Fast: a filtered run is never the gate" }
 Write-Host "== Audio Switcher Smoke =="
 
+# Every cargo invocation below passes --locked: a Cargo.toml/lockfile mismatch
+# must fail the gate, not be silently repaired-and-passed by a lockfile rewrite.
 # 1. formatting first: it is the cheapest check and the only one whose failure a
 #    later step can be blamed for (rustfmt is the single formatter; drift is a
 #    review cost).
@@ -32,23 +34,27 @@ if (!(Select-String -Path "audio-switcher.manifest" -Pattern "PerMonitorV2")) { 
 #    replaces a separate `cargo build`. The fast tier compiles only the lib and
 #    test targets (no doctests) and optionally filters by test name.
 if ($Fast -and $TestFilter) {
-    Write-Host "[3] cargo test --lib --tests $TestFilter (fast)"
-    $output = @(cargo test --lib --tests $TestFilter 2>&1)
+    Write-Host "[3] cargo test --locked --lib --tests $TestFilter (fast)"
+    $output = @(cargo test --locked --lib --tests $TestFilter 2>&1)
     $code = $LASTEXITCODE
     $output | ForEach-Object { Write-Host $_ }
     if ($code -ne 0) { throw "tests failed" }
+    # Count tests that actually passed, summed over the result lines. The
+    # `running N tests` header cannot be used: it is singular for N=1 (which
+    # read as zero and failed a matching filter) and counts ignored tests,
+    # so a filter matching only ignored tests passed green having run none.
     $ran = 0
     foreach ($line in $output) {
-        if ("$line" -match 'running (\d+) tests') { $ran += [int]$Matches[1] }
+        if ("$line" -match 'test result: ok\. (\d+) passed') { $ran += [int]$Matches[1] }
     }
     if ($ran -eq 0) { throw "test filter '$TestFilter' matched no tests" }
 } elseif ($Fast) {
-    Write-Host "[3] cargo test --lib --tests (fast)"
-    cargo test --lib --tests
+    Write-Host "[3] cargo test --locked --lib --tests (fast)"
+    cargo test --locked --lib --tests
     if ($LASTEXITCODE -ne 0) { throw "tests failed" }
 } else {
-    Write-Host "[3] cargo test"
-    cargo test
+    Write-Host "[3] cargo test --locked"
+    cargo test --locked
     if ($LASTEXITCODE -ne 0) { throw "tests failed" }
 }
 
@@ -57,8 +63,8 @@ if ($Fast -and $TestFilter) {
 if ($GateOnly -or $Fast) {
     Write-Host "[4] skipped: the ignored tests move real audio devices (only a bare run includes them)"
 } else {
-    Write-Host "[4] cargo test -- --ignored (integration)"
-    cargo test -- --ignored
+    Write-Host "[4] cargo test --locked -- --ignored (integration)"
+    cargo test --locked -- --ignored
     if ($LASTEXITCODE -ne 0) { throw "integration tests failed" }
 }
 
@@ -69,8 +75,8 @@ if ($GateOnly -or $Fast) {
 if ($Fast) {
     Write-Host "[5] skipped (-Fast): clippy runs in the full gate"
 } else {
-    Write-Host "[5] cargo clippy --all-targets -- -D warnings"
-    cargo clippy --all-targets -- -D warnings
+    Write-Host "[5] cargo clippy --locked --all-targets -- -D warnings"
+    cargo clippy --locked --all-targets -- -D warnings
     if ($LASTEXITCODE -ne 0) { throw "clippy failed" }
 }
 Write-Host "Smoke PASSED"
