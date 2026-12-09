@@ -17,7 +17,7 @@ Run `audio-switcher-v<version>-x64.exe` from the [releases page](https://github.
 ### Devices
 
 - An **output** or **input** entry sets that device as the default; the checked entry is the current default.
-- **Refresh Devices** re-enumerates the endpoints. Sleep/resume and replugging can leave the list stale.
+- **Refresh Devices** re-enumerates the endpoints and re-reads the Auto Launch state. Sleep/resume and replugging can leave the list stale.
 - When no endpoint is enumerated at all, a grayed **No audio devices** line replaces the list.
 
 ### Mute and volume
@@ -63,12 +63,14 @@ A combination another program owns is reported in a dialog and left unbound for 
 
 | Field | Values | Meaning |
 | --- | --- | --- |
-| `version` | number | Schema version the tool writes; it drives settings migration. |
+| `version` | number | Schema version (`4`). Files that do not load under it are backed up and reset (see below). |
 | `lang` | `"system"`, `"zh"`, `"en"` | UI language; `"system"` follows the OS. |
 | `volume_limit_enabled` | `true`, `false` | Whether the volume cap applies. |
 | `volume_limit` | `1`–`100` | Master volume ceiling, in percent. |
 | `autostart_mode` | `"off"`, `"user"`, `"admin"` | Logon start: none, a `Run` entry, or an elevated logon task. |
 | `hotkeys` | object | One combination per action, as above. |
+
+A `config.json` that does not load under the current schema — a pre-v4 file carrying removed fields, unknown fields, corrupt JSON, or a schema written by a newer build — is backed up as `config.json.bak.*` alongside it and reset to the defaults, so the previous settings stay readable in the backup. An out-of-range `volume_limit` (outside `1`–`100`) resets that field to its default of `25` and leaves the rest of the file untouched.
 
 ### System and settings
 
@@ -84,6 +86,7 @@ The overlay is the single read-out for volume and mute: the tray icon carries no
 | What | Location |
 | --- | --- |
 | Config | `%APPDATA%\audio-switcher\` |
+| Config backups | `config.json.bak.*`, beside `config.json` in the config folder |
 | Logs | `%LOCALAPPDATA%\audio-switcher\logs\` |
 
 Both live outside the program's folder, so the exe can be moved or deleted on its own.
@@ -101,7 +104,7 @@ Log files older than 14 days are removed when the tool starts.
 ### 设备
 
 - 选择**输出**或**输入**条目即把该设备设为默认；打勾的条目是当前默认设备。
-- **刷新设备**重新枚举端点。睡眠恢复与重插后列表可能过时。
+- **刷新设备**重新枚举端点，并重新读取开机自启的状态。睡眠恢复与重插后列表可能过时。
 - 完全没有枚举到端点时，用灰色的**未检测到音频设备**行替代列表。
 
 ### 静音与音量
@@ -147,12 +150,14 @@ Log files older than 14 days are removed when the tool starts.
 
 | 字段 | 取值 | 含义 |
 | --- | --- | --- |
-| `version` | 数字 | 工具写入的结构版本，驱动设置迁移。 |
+| `version` | 数字 | 结构版本（`4`）。无法按此结构读取的文件会被备份并重置（见下）。 |
 | `lang` | `"system"`、`"zh"`、`"en"` | 界面语言；`"system"` 跟随系统。 |
 | `volume_limit_enabled` | `true`、`false` | 是否启用音量上限。 |
 | `volume_limit` | `1`–`100` | 主音量上限（百分比）。 |
 | `autostart_mode` | `"off"`、`"user"`、`"admin"` | 登录启动方式：不启动、注册表 `Run`、管理员登录任务。 |
 | `hotkeys` | 对象 | 每个动作一个组合字符串，见上文。 |
+
+无法按当前结构读取的 `config.json`——带已删除字段的 v4 之前的文件、未知字段、损坏的 JSON，或结构版本高于本工具的文件——会被备份为同目录下的 `config.json.bak.*` 并重置为默认设置，原有设置保留在备份中可查。超出 `1`–`100` 的 `volume_limit` 只将该字段重置为默认值 `25`，文件其余内容不变。
 
 ### 系统与设置
 
@@ -168,6 +173,7 @@ Log files older than 14 days are removed when the tool starts.
 | 内容 | 位置 |
 | --- | --- |
 | 配置 | `%APPDATA%\audio-switcher\` |
+| 配置备份 | 配置文件夹内 `config.json` 旁的 `config.json.bak.*` |
 | 日志 | `%LOCALAPPDATA%\audio-switcher\logs\` |
 
 两者都在程序目录之外，exe 可单独移动或删除。
