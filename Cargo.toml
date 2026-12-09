@@ -15,8 +15,8 @@ name = "audio_switcher"
 path = "src/lib.rs"
 
 [dependencies]
-tray-icon = "0.28"
-muda = "0.22"
+tray-icon = { version = "0.28", default-features = false }
+muda = { version = "0.22", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 # `default-features = false` + `alloc`: the config path is `from_slice` /
 # `to_string_pretty` over byte slices only, so serde_json's `std` io surface
@@ -34,7 +34,9 @@ tracing = { version = "0.1", default-features = false, features = ["std"] }
 # here (the sink writes plain text to a file) and only inflate a single-file
 # binary with a hard size budget.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
-[dependencies.windows]
+# Windows is the only supported target (see lib.rs): the `windows` crate is
+# target-gated, and tray-icon/muda run without their Linux default backends.
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.101.0"
 features = [
   # Minimum subset (each feature removal verified with `cargo check`):

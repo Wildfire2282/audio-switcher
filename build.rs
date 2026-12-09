@@ -1,7 +1,8 @@
 //! Build script: single-source versioning from `CARGO_PKG_VERSION`.
 #![allow(missing_docs)]
 fn main() {
-    // Non-Windows no-op guard: keeps Linux `cargo check` green.
+    // Resources embed only for the Windows target; other targets are
+    // unsupported (see lib.rs), so there is nothing to embed for them.
     if std::env::var("CARGO_CFG_WINDOWS").is_err() {
         return;
     }
@@ -14,7 +15,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 
     // Manifest assemblyIdentity: first three Cargo segments + `.0`,
-    // prerelease suffixes (`-rc.N`) stripped. Humans edit Cargo.toml only.
+    // prerelease/build suffixes stripped. Humans edit Cargo.toml only.
     let cargo_version = std::env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION set by cargo");
     let win_version = manifest_version(&cargo_version);
     let source =
@@ -90,9 +91,11 @@ END
     )
 }
 
-/// `0.3.0` → `0.3.0.0`; `1.2.3-rc.1` → `1.2.3.0`.
+/// `0.3.0` → `0.3.0.0`; `1.2.3-rc.1` → `1.2.3.0`; `1.2.3+build` → `1.2.3.0`.
 fn manifest_version(cargo: &str) -> String {
-    let base = cargo.split('-').next().unwrap_or(cargo);
+    // Both the prerelease suffix and the build metadata are illegal in a
+    // FILEVERSION quad.
+    let base = cargo.split(['-', '+']).next().unwrap_or(cargo);
     let mut parts: Vec<&str> = base.split('.').collect();
     while parts.len() < 3 {
         parts.push("0");

@@ -8,7 +8,7 @@
 - 不扩大 `windows` crate 的 feature 集合（门禁锁定）。
 - 不新建 `docs/`、SPEC、scheme 文档树；新规范写进 crate 文档。
 - 删代码删干净：不留 `_` 变量、兼容 shim、`// removed`。
-- 改 `platform/` 必须同步 `#[cfg(not(windows))]` 分支；本机编译不到。
+- crate 是 Windows-only：`platform/` 无 `#[cfg(not(windows))]` stub，不要新增。
 - 加依赖前跑 `scripts/package.ps1` 看体积。上限 819,200 字节，落盘前强制。
 - `master` 有分支保护：禁止 force push 与删除。要改历史就开分支。
 

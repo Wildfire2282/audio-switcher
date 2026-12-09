@@ -116,8 +116,8 @@ fn windows_features_are_the_approved_set() {
     let manifest = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
         .expect("Cargo.toml is readable");
     let block = manifest
-        .split_once("[dependencies.windows]")
-        .expect("Cargo.toml has a [dependencies.windows] table")
+        .split_once(".dependencies.windows]")
+        .expect("Cargo.toml has a windows dependencies table")
         .1;
     let list = block
         .split_once("features = [")
