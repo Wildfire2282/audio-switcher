@@ -278,8 +278,11 @@ impl WasapiBackend {
                 .EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)
                 .map_err(AudioError::from)?;
             let count = collection.GetCount().map_err(AudioError::from)?;
-            // `GetCount` just returned it, so the capacity is exact on re-walk.
-            let mut devices = Vec::with_capacity(count as usize);
+            // The count is COM-reported and sizes an allocation before any
+            // item is trusted: cap the preallocation (a lying audio service
+            // must not turn this into a giant allocation attempt) and let
+            // `push` grow past it.
+            let mut devices = Vec::with_capacity(count.min(64) as usize);
             for i in 0..count {
                 if let Ok(dev) = collection.Item(i)
                     && let Ok(id) = Self::device_id(&dev)
