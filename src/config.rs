@@ -20,15 +20,11 @@ mod jsonc;
 
 use jsonc::strip_json_comments;
 
-/// Current config schema version. v2 migrates the v1 `Zh` default to `System`
-/// (v1 could not distinguish an explicit `zh` choice from the old default, so
-/// explicit `zh` users re-pick once). v3 adds the opt-in `hotkeys` object (absent
-/// in older files → every hotkey off). v4 replaces the `autostart` boolean with
-/// the three-way `autostart_mode`.
+/// Current config schema version (v4: three-way `autostart_mode`, opt-in
+/// `hotkeys`). Older schemas are no longer migrated: a pre-v4 file carries
+/// fields this schema rejects (`deny_unknown_fields`), so it takes the loud
+/// backup+reset path in `load_from_bytes` instead of a silent conversion.
 const CURRENT_VERSION: u32 = 4;
-
-/// Legacy (v1, PascalCase) config filename for one-time import.
-const LEGACY_DIR_NAME: &str = "AudioSwitcher";
 
 /// Cached config path plus its degraded flag — computed once per process.
 /// The flag is kept, not discarded: a session living in the shared temp
@@ -111,8 +107,8 @@ fn integral_u32(value: f64) -> Option<u32> {
 /// Tolerant reader for the one hand-edited numeric field.
 ///
 /// Every other field fails the whole parse on a bad value (backup + reset),
-/// but `volume_limit` has always been the tolerant legacy field (aliases,
-/// string form): an unreadable value degrades to the default with a warning
+/// but `volume_limit` is the one hand-edited numeric field: an unreadable
+/// value degrades to the default with a warning
 /// and the rest of the file survives — the same field-level rule the hotkey
 /// normalizer applies to a bad combo. An out-of-range *integer* still parses
 /// here and is reset (now loudly) by [`AppConfig::migrate`].
@@ -126,11 +122,6 @@ where
             .as_u64()
             .and_then(|x| u32::try_from(x).ok())
             .or_else(|| n.as_f64().and_then(integral_u32)),
-        serde_json::Value::String(s) => s
-            .trim()
-            .parse::<u32>()
-            .ok()
-            .or_else(|| s.trim().parse::<f64>().ok().and_then(integral_u32)),
         _ => None,
     };
     match parsed {
@@ -248,17 +239,11 @@ pub struct AppConfig {
     /// `1..=100`.
     #[serde(
         default = "default_volume_limit",
-        deserialize_with = "deserialize_volume_limit",
-        alias = "volumeLimit",
-        alias = "VolumeLimit"
+        deserialize_with = "deserialize_volume_limit"
     )]
     pub volume_limit: u32,
     #[serde(default = "default_autostart_mode")]
     pub autostart_mode: AutostartMode,
-    /// Read only to migrate a v3 file into [`Self::autostart_mode`]; never
-    /// written back.
-    #[serde(default, skip_serializing, rename = "autostart")]
-    pub legacy_autostart: Option<bool>,
     /// One combination per action; all off unless set.
     #[serde(default)]
     pub hotkeys: Hotkeys,
@@ -294,7 +279,6 @@ impl Default for AppConfig {
             volume_limit_enabled: default_volume_limit_enabled(),
             volume_limit: default_volume_limit(),
             autostart_mode: default_autostart_mode(),
-            legacy_autostart: None,
             hotkeys: Hotkeys::default(),
             load_failed: false,
         }
@@ -386,68 +370,6 @@ fn unique_token() -> String {
         .map_or(0, |d| d.as_nanos());
     let seq = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     format!("{}-{nanos}-{seq}", std::process::id())
-}
-
-/// Legacy v1 path (`%APPDATA%\AudioSwitcher\config.json`) for one-time import.
-fn legacy_config_path() -> Option<PathBuf> {
-    let appdata = std::env::var("APPDATA").ok()?;
-    let dir = PathBuf::from(appdata);
-    if !dir.is_absolute() {
-        return None;
-    }
-    Some(dir.join(LEGACY_DIR_NAME).join("config.json"))
-}
-
-/// Copy the legacy file to `new_path` when `new_path` is missing, returning the
-/// migrated settings whenever they parsed. Pure over explicit paths so tests
-/// can isolate it from the real `%APPDATA%`.
-///
-/// A legacy file the current schema cannot parse is reported and skipped, not
-/// replaced by defaults: `deny_unknown_fields` makes one removed key fail the
-/// whole parse, and silently overwriting the user's settings as "imported" is
-/// the opposite of the loud reset `AppConfig::load_from_bytes` performs. A file
-/// that parses but cannot be copied still runs the session on it: dropping the
-/// settings over a disk error would lose them a second time.
-fn import_legacy_file(new_path: &Path, legacy_path: &Path) -> Option<AppConfig> {
-    if new_path.exists() || !legacy_path.exists() {
-        return None;
-    }
-    let bytes = match std::fs::read(legacy_path) {
-        Ok(bytes) => bytes,
-        Err(e) => {
-            // Logged, not silent: a transient read failure here ends the
-            // one-shot import (the defaults `load_from` writes make the new
-            // path exist), so the trace is the only record of the lost file.
-            tracing::warn!(
-                "legacy config {} unreadable ({e}); starting from defaults",
-                legacy_path.display()
-            );
-            return None;
-        }
-    };
-    let cfg = match serde_json::from_slice::<AppConfig>(&strip_json_comments(&bytes)) {
-        Ok(cfg) if cfg.version > CURRENT_VERSION => {
-            tracing::warn!(
-                "legacy config {} is schema {} (newer than supported {CURRENT_VERSION}); ignored, starting from defaults",
-                legacy_path.display(),
-                cfg.version
-            );
-            return None;
-        }
-        Ok(cfg) => AppConfig::migrate(cfg),
-        Err(e) => {
-            tracing::warn!(
-                "legacy config {} ignored ({e}); starting from defaults",
-                legacy_path.display()
-            );
-            return None;
-        }
-    };
-    match cfg.save_to(new_path) {
-        Ok(()) => tracing::debug!("imported legacy config"),
-        Err(e) => tracing::warn!("legacy config import write failed ({e}); using it in memory"),
-    }
-    Some(cfg)
 }
 
 /// Write `bytes` to a freshly staged file and flush them to stable storage
@@ -552,7 +474,6 @@ impl AppConfig {
     }
 
     /// Load config from the standard location, falling back to defaults.
-    /// Imports the legacy PascalCase file once when the new path is missing.
     #[must_use]
     pub fn load() -> Self {
         if CONFIG_PATH_CACHE.1 {
@@ -562,12 +483,6 @@ impl AppConfig {
             );
         }
         let path = Self::config_path();
-        if !path.exists()
-            && let Some(legacy) = legacy_config_path()
-            && let Some(cfg) = import_legacy_file(&path, &legacy)
-        {
-            return cfg;
-        }
         Self::load_from(&path)
     }
 
@@ -624,36 +539,21 @@ impl AppConfig {
         }
     }
 
-    /// Migrate older schemas: bump the version, reset an out-of-range limit,
-    /// move the v1 `Zh` default to `System`, fold the v3 autostart boolean into
-    /// `autostart_mode`, and canonicalize the hotkey combos.
+    /// Normalize a parsed config: bump the version to the current schema,
+    /// reset an out-of-range limit, and canonicalize the hotkey combos.
     ///
-    /// The limit is *reset* to the default, never clamped to the nearest bound:
-    /// a value outside `1..=100` is only reachable by hand-editing, so it says
-    /// nothing about which limit the user meant, and picking one for them would
-    /// silently move their volume ceiling. `default_version` makes the same
-    /// choice in the other direction: a file with no `version` field is parsed
-    /// as the current schema and left unmigrated, because there is no older
-    /// schema it can be shown to belong to.
+    /// No schema migration remains. A file from before v4 carries removed
+    /// fields (the `autostart` boolean, the `VolumeLimit` spellings), so it
+    /// never reaches this function: the strict parse rejects it and
+    /// `load_from_bytes` backs it up and resets to defaults. The limit is
+    /// *reset* to the default, never clamped to the nearest bound: a value
+    /// outside `1..=100` is only reachable by hand-editing, so it says
+    /// nothing about which limit the user meant, and picking one for them
+    /// would silently move their volume ceiling. `default_version` makes
+    /// the same choice in the other direction: a file with no `version`
+    /// field is parsed as the current schema and renumbered here, because
+    /// there is no older schema it can be shown to belong to.
     fn migrate(mut cfg: Self) -> Self {
-        // Scope to v1: that schema could not tell an explicit `zh` choice
-        // apart from its own default, so its `zh` re-picks once. From v2 on,
-        // `zh` is an explicit choice and must survive migration.
-        if cfg.version < 2 && cfg.lang == Lang::Zh {
-            cfg.lang = Lang::System;
-        }
-        // v3 had a bare boolean whose default was `true`; it wins over the new
-        // field's default for any file older than v4.
-        if cfg.version < 4
-            && let Some(enabled) = cfg.legacy_autostart
-        {
-            cfg.autostart_mode = if enabled {
-                AutostartMode::User
-            } else {
-                AutostartMode::Off
-            };
-        }
-        cfg.legacy_autostart = None;
         cfg.version = CURRENT_VERSION;
         if !(1..=100).contains(&cfg.volume_limit) {
             // Reset, never clamped: the doc comment above says why.
