@@ -19,9 +19,15 @@ tray-icon = "0.26.1"
 muda = "0.21.2"
 single-instance = "0.3.3"
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+# `default-features = false` + `alloc`: the config path is `from_slice` /
+# `to_string_pretty` over byte slices only, so serde_json's `std` io surface
+# is dead code here. Same reasoning as tracing-subscriber below.
+serde_json = { version = "1.0", default-features = false, features = ["alloc"] }
 thiserror = "2.0"
-tracing = "0.1"
+# `default-features = false`: tracing's `attributes` feature (the
+# `#[instrument]` proc-macro) is used nowhere in this crate; only the
+# event macros and `Level` are.
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 # tracing-subscriber lives here (not dev-deps): the release binary file sink
 # links it at runtime; dev-deps do not link into binaries. Sync via std only;
 # all Windows API surface resolves via the `windows` crate.
