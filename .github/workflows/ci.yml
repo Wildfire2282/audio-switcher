@@ -75,6 +75,27 @@ jobs:
       - name: Ensure rustfmt and clippy are installed
         run: rustup component add rustfmt clippy
 
+      # The declared MSRV is a promise the floating stable toolchain cannot
+      # verify: every other step here compiles with whatever `windows-latest`
+      # ships, so a dependency bump that quietly raises the floor (the
+      # weekly dependabot PRs included) would pass and ship. Check the exact
+      # `rust-version` from Cargo.toml in a scratch target dir, so the check
+      # neither disturbs the cached target/ nor inherits its fingerprints.
+      - name: MSRV check (Cargo.toml rust-version)
+        shell: pwsh
+        run: |
+          $cargoToml = Get-Content Cargo.toml -Raw
+          $msrv = [regex]::Match($cargoToml, '(?m)^rust-version\s*=\s*"([^"]+)"').Groups[1].Value
+          if (-not $msrv) { throw "cannot read rust-version from Cargo.toml" }
+          $parts = $msrv.Split('.')
+          while ($parts.Count -lt 3) { $parts += '0' }
+          $toolchain = $parts[0..2] -join '.'
+          rustup toolchain install $toolchain --profile minimal --no-self-update
+          if ($LASTEXITCODE -ne 0) { throw "MSRV toolchain install failed" }
+          $env:CARGO_TARGET_DIR = Join-Path $env:RUNNER_TEMP "msrv-target"
+          cargo "+$toolchain" check --all-targets --locked
+          if ($LASTEXITCODE -ne 0) { throw "MSRV check failed for rust $toolchain" }
+
       - name: Gate (fmt, manifest, test, clippy)
         shell: pwsh
         run: ./scripts/smoke.ps1 -GateOnly
