@@ -115,9 +115,16 @@ impl<B: AudioBackend> App<B> {
         }
         // An external mute must move the menu's check mark too, or it disagrees
         // with the tray icon until some unrelated refresh corrects it.
-        self.tray.sync_mute(self.cached_mute);
-        self.tray.update_icon_if_changed(self.cached_mute);
+        self.push_mute(self.cached_mute);
         self.refresh_osd_if_visible();
+    }
+
+    /// Push a mute state to both of its read-outs: the menu check mark and
+    /// the tray icon. Every path that changes `cached_mute` for display goes
+    /// through here, so the two can never disagree by a forgotten half.
+    fn push_mute(&mut self, muted: bool) {
+        self.tray.sync_mute(muted);
+        self.tray.update_icon_if_changed(muted);
     }
 
     /// Show the volume overlay for the mirrored state and restart its deadline.
@@ -318,8 +325,7 @@ impl<B: AudioBackend> App<B> {
         }
         // Only the mute read-outs move: a full `refresh_ui` would re-read the
         // whole snapshot and walk the menu for one check mark.
-        self.tray.sync_mute(target);
-        self.tray.update_icon_if_changed(target);
+        self.push_mute(target);
         // A clamp that returned a pair read the endpoint even when the first
         // read failed; that reading is real enough to paint.
         if self.volume_known {
@@ -376,9 +382,7 @@ impl<B: AudioBackend> App<B> {
             return;
         }
         self.cached_mute = true;
-        // The same two read-outs as `toggle_mute`.
-        self.tray.sync_mute(true);
-        self.tray.update_icon_if_changed(true);
+        self.push_mute(true);
     }
 
     /// Read the endpoint once after a failed startup snapshot.
@@ -416,9 +420,7 @@ impl<B: AudioBackend> App<B> {
             return;
         }
         self.cached_mute = false;
-        // Both mute read-outs, as in `toggle_mute`.
-        self.tray.sync_mute(false);
-        self.tray.update_icon_if_changed(false);
+        self.push_mute(false);
     }
 
     /// Switch to the default output `step` positions away, wrapping at both
