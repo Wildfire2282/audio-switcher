@@ -1,0 +1,10 @@
+#!/bin/sh
+# The full gate before anything leaves the machine: the same steps CI runs,
+# plus packaging (size budget, OS-only imports, embedded manifest), so a
+# packaging regression is caught here instead of on the runner. Never the
+# hardware integration step (-GateOnly): a push must not move the machine's
+# real audio devices. Install once per clone with
+# `git config core.hooksPath .githooks` (see AGENTS.md).
+root=$(git rev-parse --show-toplevel)
+pwsh -NoProfile -File "$root/scripts/smoke.ps1" -GateOnly || exit $?
+exec pwsh -NoProfile -File "$root/scripts/package.ps1"

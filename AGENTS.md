@@ -18,7 +18,11 @@
 
 ## 验证
 
-- 宣称完成前跑 `pwsh scripts/smoke.ps1 -GateOnly`（步骤见脚本，勿在此复述）与 `pwsh scripts/package.ps1`。
+| 时机 | 命令 |
+| --- | --- |
+| 日常迭代 | `pwsh scripts/smoke.ps1 -Fast`，只看单个测试时加 `-TestFilter <测试名片段>`（步骤见脚本，勿在此复述） |
+| 提交 | `.githooks/pre-commit` 自动跑快速档 |
+| 宣称完成／推送 | `pwsh scripts/smoke.ps1 -GateOnly` 与 `pwsh scripts/package.ps1`；pre-push 钩子与 CI 同此门禁 |
 - `cargo test` 数量只增不减；变少要能说清原因。
 - `tests/architecture.rs` 是门禁：分层、托盘 tooltip、`windows` feature 集合、文件体积、内联测试体积、本文件体积、发布描述格式。违反时改代码，不改测试。
 - `#[ignore]` 测试会改本机真实录音设备或注入合成输入：单独显式执行，不要顺手跑。
@@ -38,4 +42,4 @@
 - `dist/` 只保留当前发布件：`audio-switcher-v<版本>-x64.exe` 与同名 `.sha256`（小写哈希、两空格、裸文件名）。打包前先杀掉残留实例。
 - 发布描述放 `.github/release-notes/<tag>.md`：先写完所有中文小节，再写英文小节，两边小节名与顺序一一对应；不写哈希与体积，不从 commit log 生成；格式由 `tests/architecture.rs` 校验。
 - CI 负责打包与发布：推 `v*` tag 或手动 `workflow_dispatch`；`release` job 依赖 `gate`，门禁不过不发布。
-- 本机启用提交门禁：`git config core.hooksPath .githooks`；每个 clone 一次。
+- 本机启用提交与推送门禁：`git config core.hooksPath .githooks`；每个 clone 一次（提交跑快速档，推送跑全门禁与打包）。

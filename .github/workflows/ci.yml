@@ -46,7 +46,10 @@ jobs:
       # Two caches, because the registry only changes when the lockfile does,
       # while target/ changes on every commit: one key each, and target/ falls
       # back to the newest entry for another lockfile. Sharing one key made any
-      # lockfile change a cold build of everything.
+      # lockfile change a cold build of everything. The target key also carries
+      # the rustc version, because a toolchain bump invalidates every
+      # fingerprint: a target/ built by another rustc would only be restored
+      # and discarded.
       - name: Cache cargo registry
         uses: actions/cache@v6
         with:
@@ -54,12 +57,20 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
           key: ${{ runner.os }}-cargo-registry-${{ hashFiles('Cargo.lock') }}
+      - name: Record the rustc version for the target cache key
+        shell: pwsh
+        run: |
+          $version = (rustc --version).Split(' ')[1]
+          "RUSTC_VERSION=$version" >> $env:GITHUB_ENV
+          rustc --version
+          cargo --version
+
       - name: Cache build output
         uses: actions/cache@v6
         with:
           path: target
-          key: ${{ runner.os }}-cargo-target-${{ hashFiles('Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-target-
+          key: ${{ runner.os }}-cargo-target-${{ env.RUSTC_VERSION }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-target-${{ env.RUSTC_VERSION }}-
 
       - name: Ensure rustfmt and clippy are installed
         run: rustup component add rustfmt clippy

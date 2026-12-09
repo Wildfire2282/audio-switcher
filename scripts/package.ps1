@@ -28,6 +28,13 @@ try {
     if (-not $version) { throw "cannot read version from Cargo.toml" }
     Write-Host "[1] version $version"
 
+    # A running instance locks target\release\audio-switcher.exe, so the build
+    # or the copy would fail mid-packaging with an opaque sharing error.
+    $running = @(Get-Process audio-switcher -ErrorAction SilentlyContinue)
+    if ($running) {
+        throw "audio-switcher is running (PID $($running.Id -join ', ')); close it before packaging"
+    }
+
     Write-Host "[2] cargo build --release --locked"
     cargo build --release --locked
     if ($LASTEXITCODE -ne 0) { throw "release build failed" }
