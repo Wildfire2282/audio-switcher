@@ -2,7 +2,7 @@
 name = "audio-switcher"
 version = "0.9.5"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.92"
 description = "Audio Switcher tray tool"
 repository = "https://github.com/Wildfire2282/audio-switcher"
 readme = "README.md"
@@ -15,8 +15,8 @@ name = "audio_switcher"
 path = "src/lib.rs"
 
 [dependencies]
-tray-icon = "0.26.1"
-muda = "0.21.2"
+tray-icon = "0.28"
+muda = "0.22"
 single-instance = "0.3.3"
 serde = { version = "1.0", features = ["derive"] }
 # `default-features = false` + `alloc`: the config path is `from_slice` /
