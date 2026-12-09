@@ -390,13 +390,14 @@ pub(super) fn spawn_volume_notify_worker() {
                 // instead: after an AudioSrv restart the interface object still
                 // exists but every call through its proxy fails. Probe it once
                 // a minute and re-register when the endpoint generation is gone.
-                if timed_out.timed_out() && live {
-                    if let Some((_, volume)) = current.as_ref() {
-                        // SAFETY: this thread initialized COM; `volume` is the
-                        // live interface this loop owns.
-                        if unsafe { volume.GetMasterVolumeLevelScalar() }.is_err() {
-                            VOLUME_REREGISTER.store(true, AtomicOrdering::Release);
-                        }
+                if timed_out.timed_out()
+                    && live
+                    && let Some((_, volume)) = current.as_ref()
+                {
+                    // SAFETY: this thread initialized COM; `volume` is the
+                    // live interface this loop owns.
+                    if unsafe { volume.GetMasterVolumeLevelScalar() }.is_err() {
+                        VOLUME_REREGISTER.store(true, AtomicOrdering::Release);
                     }
                 }
             }

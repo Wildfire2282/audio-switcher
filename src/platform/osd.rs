@@ -184,10 +184,10 @@ mod win {
                 let hdc = BeginPaint(hwnd, &mut ps);
                 // Borrowed, not cloned: the job's strings were copied once per
                 // paint (once per wheel notch) only to satisfy the borrow checker.
-                if !hdc.0.is_null() {
-                    if let Some(job) = p.borrow().as_ref() {
-                        draw_card(hdc, &job.content, job.dpi);
-                    }
+                if !hdc.0.is_null()
+                    && let Some(job) = p.borrow().as_ref()
+                {
+                    draw_card(hdc, &job.content, job.dpi);
                 }
                 let _ = EndPaint(hwnd, &ps);
             }

@@ -173,17 +173,17 @@ impl WasapiBackend {
                         snap.mute = Some(m.as_bool());
                     }
                     // Clamp inline so callers skip a second get_volume_and_mute.
-                    if cfg.volume_limit_enabled {
-                        if let Some(volume) = snap.volume {
-                            let clamped = clamp_volume(volume, cfg);
-                            if clamped != volume {
-                                let v = clamped.min(100) as f32 / 100.0;
-                                if vol
-                                    .SetMasterVolumeLevelScalar(v, &raw const SELF_EVENT_CONTEXT)
-                                    .is_ok()
-                                {
-                                    snap.volume = Some(clamped);
-                                }
+                    if cfg.volume_limit_enabled
+                        && let Some(volume) = snap.volume
+                    {
+                        let clamped = clamp_volume(volume, cfg);
+                        if clamped != volume {
+                            let v = clamped.min(100) as f32 / 100.0;
+                            if vol
+                                .SetMasterVolumeLevelScalar(v, &raw const SELF_EVENT_CONTEXT)
+                                .is_ok()
+                            {
+                                snap.volume = Some(clamped);
                             }
                         }
                     }
@@ -253,12 +253,11 @@ impl WasapiBackend {
         } else {
             (&self.cached, &self.cache_time)
         };
-        if let Some(cached) = cache {
-            if let Some(t) = cache_time {
-                if t.elapsed() < Duration::from_millis(3000) {
-                    return Ok(cached.clone());
-                }
-            }
+        if let Some(cached) = cache
+            && let Some(t) = cache_time
+            && t.elapsed() < Duration::from_millis(3000)
+        {
+            return Ok(cached.clone());
         }
         // SAFETY: COM methods are unsafe in the `windows` crate; `enumerator` is
         // borrowed live by the caller and `collection`/`dev` are owned here, so
@@ -271,11 +270,11 @@ impl WasapiBackend {
             // `GetCount` just returned it, so the capacity is exact on re-walk.
             let mut devices = Vec::with_capacity(count as usize);
             for i in 0..count {
-                if let Ok(dev) = collection.Item(i) {
-                    if let Ok(id) = Self::device_id(&dev) {
-                        let name = Self::device_friendly_name(&dev);
-                        devices.push(AudioDevice { id, name });
-                    }
+                if let Ok(dev) = collection.Item(i)
+                    && let Ok(id) = Self::device_id(&dev)
+                {
+                    let name = Self::device_friendly_name(&dev);
+                    devices.push(AudioDevice { id, name });
                 }
             }
             // Always update cache, even if empty — UI must see removal vs stale list.
@@ -374,23 +373,23 @@ impl WasapiBackend {
         // `VT_LPWSTR`, and the same value is cleared once with
         // `PropVariantClear` while it is still owned by this scope.
         unsafe {
-            if let Ok(store) = device.OpenPropertyStore(STGM_READ) {
-                if let Ok(mut pv) = store.GetValue(&PKEY_Device_FriendlyName) {
-                    let vt = pv.Anonymous.Anonymous.vt;
-                    let s = if vt == VT_LPWSTR {
-                        let pw = pv.Anonymous.Anonymous.Anonymous.pwszVal;
-                        if pw.0.is_null() {
-                            String::new()
-                        } else {
-                            pw.to_string().unwrap_or_default()
-                        }
-                    } else {
+            if let Ok(store) = device.OpenPropertyStore(STGM_READ)
+                && let Ok(mut pv) = store.GetValue(&PKEY_Device_FriendlyName)
+            {
+                let vt = pv.Anonymous.Anonymous.vt;
+                let s = if vt == VT_LPWSTR {
+                    let pw = pv.Anonymous.Anonymous.Anonymous.pwszVal;
+                    if pw.0.is_null() {
                         String::new()
-                    };
-                    let _ = PropVariantClear(&raw mut pv);
-                    if !s.is_empty() {
-                        return s.chars().take(80).collect();
+                    } else {
+                        pw.to_string().unwrap_or_default()
                     }
+                } else {
+                    String::new()
+                };
+                let _ = PropVariantClear(&raw mut pv);
+                if !s.is_empty() {
+                    return s.chars().take(80).collect();
                 }
             }
             // Fall back to a shortened endpoint id.

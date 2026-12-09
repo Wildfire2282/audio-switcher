@@ -79,12 +79,11 @@ impl AudioBackend for MockBackend {
         if let Some(e) = self.maybe_fail() {
             return Err(e);
         }
-        if let Some(cached) = &self.cached {
-            if let Some(t) = &self.cache_time {
-                if t.elapsed() < Duration::from_millis(800) {
-                    return Ok(cached.clone());
-                }
-            }
+        if let Some(cached) = &self.cached
+            && let Some(t) = &self.cache_time
+            && t.elapsed() < Duration::from_millis(800)
+        {
+            return Ok(cached.clone());
         }
         self.enumerate_count += 1;
         let v = self.devices.clone();

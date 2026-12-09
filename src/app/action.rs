@@ -189,10 +189,10 @@ impl<B: AudioBackend> App<B> {
                 // Saving an existing file here would rewrite edits made since
                 // startup before the restart that applies them.
                 let path = AppConfig::config_path();
-                if !path.exists() {
-                    if let Err(e) = self.cfg.save_to(&path) {
-                        tracing::warn!("config save failed before opening folder: {e}");
-                    }
+                if !path.exists()
+                    && let Err(e) = self.cfg.save_to(&path)
+                {
+                    tracing::warn!("config save failed before opening folder: {e}");
                 }
                 crate::platform::shell::open_folder(
                     &AppConfig::config_dir(),

@@ -518,12 +518,11 @@ impl AppConfig {
     #[must_use]
     pub fn load() -> Self {
         let path = Self::config_path();
-        if !path.exists() {
-            if let Some(legacy) = legacy_config_path() {
-                if let Some(cfg) = import_legacy_file(&path, &legacy) {
-                    return cfg;
-                }
-            }
+        if !path.exists()
+            && let Some(legacy) = legacy_config_path()
+            && let Some(cfg) = import_legacy_file(&path, &legacy)
+        {
+            return cfg;
         }
         Self::load_from(&path)
     }
@@ -590,14 +589,14 @@ impl AppConfig {
         }
         // v3 had a bare boolean whose default was `true`; it wins over the new
         // field's default for any file older than v4.
-        if cfg.version < 4 {
-            if let Some(enabled) = cfg.legacy_autostart {
-                cfg.autostart_mode = if enabled {
-                    AutostartMode::User
-                } else {
-                    AutostartMode::Off
-                };
-            }
+        if cfg.version < 4
+            && let Some(enabled) = cfg.legacy_autostart
+        {
+            cfg.autostart_mode = if enabled {
+                AutostartMode::User
+            } else {
+                AutostartMode::Off
+            };
         }
         cfg.legacy_autostart = None;
         cfg.version = CURRENT_VERSION;

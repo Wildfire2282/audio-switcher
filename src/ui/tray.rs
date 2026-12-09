@@ -127,10 +127,10 @@ impl TrayWrapper {
     /// falls back to the screen).
     #[must_use]
     pub(crate) fn icon_rect(&self) -> Option<(i32, i32, i32, i32)> {
-        if let Some((rect, taken)) = self.rect_cache.get() {
-            if taken.elapsed() < ICON_RECT_TTL {
-                return Some(rect);
-            }
+        if let Some((rect, taken)) = self.rect_cache.get()
+            && taken.elapsed() < ICON_RECT_TTL
+        {
+            return Some(rect);
         }
         let rect = self.tray.rect()?;
         let rect = (
