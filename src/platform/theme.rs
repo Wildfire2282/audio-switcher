@@ -58,7 +58,7 @@ fn accent_from_abgr(raw: u32) -> (u8, u8, u8) {
 /// value of another type, or a failed read.
 #[cfg(windows)]
 fn read_dword(subkey: &str, value: &str) -> Option<u32> {
-    use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+    use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA};
     use windows::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, KEY_READ, REG_DWORD, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW,
         RegQueryValueExW,
@@ -106,11 +106,21 @@ fn read_dword(subkey: &str, value: &str) -> Option<u32> {
     };
     // SAFETY: balances the successful `RegOpenKeyExW` above, exactly once.
     unsafe {
-        let _ = RegCloseKey(hkey);
+        let closed = RegCloseKey(hkey);
+        if closed.is_err() {
+            tracing::debug!("appearance: closing HKCU\\{subkey} failed: {closed:?}");
+        }
     }
     if read == ERROR_FILE_NOT_FOUND {
         // A missing value is "not configured", not a fault.
         tracing::debug!("appearance: {subkey}\\{value} absent; using the default");
+        return None;
+    }
+    if read == ERROR_MORE_DATA {
+        // The value is longer than a DWORD: another type holding data, i.e.
+        // "not configured" — that is the debug path below, not a read fault.
+        // (Checked before `is_err`, or this mislogs as "cannot read".)
+        tracing::debug!("appearance: {subkey}\\{value} is not a DWORD");
         return None;
     }
     if read.is_err() {
