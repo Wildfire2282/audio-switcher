@@ -82,28 +82,40 @@ struct ComHeader {
 }
 
 /// Bump the object refcount; returns the new count.
+///
+/// # Safety
+///
+/// `header` must be a live leaked callback object (or null-checked by the
+/// caller): the refcount field is dereferenced unconditionally.
 #[cfg(windows)]
-fn com_addref(header: *mut ComHeader) -> u32 {
-    // SAFETY: `header` is a live leaked callback object; `refs` is valid.
+unsafe fn com_addref(header: *mut ComHeader) -> u32 {
+    // SAFETY: the caller upholds the Safety contract above.
     unsafe {
         (*header)
             .refs
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            + 1
+            .wrapping_add(1)
     }
 }
 
 /// Drop a reference; frees the box at zero. Returns the remaining count.
+///
+/// # Safety
+///
+/// `header` must be a live leaked callback object whose refcount is at
+/// least 1 and which this call owns one reference to.
 #[cfg(windows)]
-fn com_release(header: *mut ComHeader) -> u32 {
-    // SAFETY: `header` is a live leaked callback object. AcqRel pairs with
-    // every AddRef; the Box is rebuilt exactly once at zero.
+unsafe fn com_release(header: *mut ComHeader) -> u32 {
+    // SAFETY: the caller upholds the Safety contract above.
     unsafe {
-        let remaining = (*header)
+        let previous = (*header)
             .refs
-            .fetch_sub(1, std::sync::atomic::Ordering::AcqRel)
-            - 1;
-        if remaining == 0 {
+            .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        // Wrapping, not `- 1`: a double-release bug must not panic across
+        // the extern boundary (this crate builds with overflow checks on),
+        // and only an exact 1 → 0 transition may free the box.
+        let remaining = previous.wrapping_sub(1);
+        if previous == 1 {
             drop(Box::from_raw(header));
         }
         remaining
@@ -156,12 +168,15 @@ unsafe extern "system" fn volume_query_interface(
 
 #[cfg(windows)]
 unsafe extern "system" fn volume_add_ref(this: *mut std::ffi::c_void) -> u32 {
-    com_addref(this as *mut ComHeader)
+    // SAFETY: the COM runtime only calls AddRef on a live object.
+    unsafe { com_addref(this as *mut ComHeader) }
 }
 
 #[cfg(windows)]
 unsafe extern "system" fn volume_release(this: *mut std::ffi::c_void) -> u32 {
-    com_release(this as *mut ComHeader)
+    // SAFETY: the COM runtime only calls Release on a live object, once per
+    // reference it holds.
+    unsafe { com_release(this as *mut ComHeader) }
 }
 
 #[cfg(windows)]
@@ -470,12 +485,15 @@ unsafe extern "system" fn device_query_interface(
 
 #[cfg(windows)]
 unsafe extern "system" fn device_add_ref(this: *mut std::ffi::c_void) -> u32 {
-    com_addref(this as *mut ComHeader)
+    // SAFETY: the COM runtime only calls AddRef on a live object.
+    unsafe { com_addref(this as *mut ComHeader) }
 }
 
 #[cfg(windows)]
 unsafe extern "system" fn device_release(this: *mut std::ffi::c_void) -> u32 {
-    com_release(this as *mut ComHeader)
+    // SAFETY: the COM runtime only calls Release on a live object, once per
+    // reference it holds.
+    unsafe { com_release(this as *mut ComHeader) }
 }
 
 #[cfg(windows)]
