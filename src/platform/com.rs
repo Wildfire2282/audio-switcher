@@ -42,7 +42,11 @@ impl ComGuard {
     pub fn init() -> Result<Self, ComError> {
         #[cfg(windows)]
         {
-            // SAFETY: CoInitializeEx is safe to call once per STA thread.
+            // SAFETY: CoInitializeEx on this thread, which has not initialized
+            // COM yet. Every success — including `S_FALSE` ("already
+            // initialized") — must be balanced by one `CoUninitialize`, and
+            // `Drop` below does so unconditionally; do not "optimize" that
+            // away on the assumption of a once-per-thread call.
             let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
             if hr.is_err() {
                 return Err(ComError::InitFailed(hr.0));
