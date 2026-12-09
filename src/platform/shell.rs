@@ -77,6 +77,16 @@ pub(crate) enum ShellError {
     },
 }
 
+/// Whether `w` is exactly a `wide_z` buffer: one trailing NUL, none inside.
+///
+/// `ShellExecuteW` reads to the first NUL, so a buffer that violates this is
+/// an out-of-bounds read waiting for a caller — checked at runtime (these are
+/// short, user-action-only strings) rather than trusted to a comment.
+#[cfg(windows)]
+fn nul_terminated(w: &[u16]) -> bool {
+    matches!(w.last(), Some(0)) && !w[..w.len() - 1].contains(&0)
+}
+
 #[cfg(windows)]
 fn shell_execute_with_verb(
     verb: &str,
@@ -86,9 +96,13 @@ fn shell_execute_with_verb(
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::PCWSTR;
+    if !nul_terminated(target_w) || params_w.is_some_and(|p| !nul_terminated(p)) {
+        return Err(ShellError::InteriorNul);
+    }
     let op: Vec<u16> = verb.encode_utf16().chain(std::iter::once(0)).collect();
     let dir_w = working_dir_wide();
-    // SAFETY: ShellExecuteW with null-terminated buffers alive through the call.
+    // SAFETY: buffers checked NUL-terminated above (and `op`/`dir_w` built
+    // terminated here), all alive through the call.
     unsafe {
         let res = ShellExecuteW(
             None,
@@ -101,7 +115,7 @@ fn shell_execute_with_verb(
         let code = res.0 as usize;
         if code <= 32 {
             Err(ShellError::Execute {
-                target: String::from_utf16_lossy(target_w),
+                target: String::from_utf16_lossy(target_w.strip_suffix(&[0]).unwrap_or(target_w)),
                 code,
             })
         } else {

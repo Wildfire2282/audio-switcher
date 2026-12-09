@@ -110,7 +110,10 @@ pub(super) fn run_helper(action: &str) -> Result<(), AutostartError> {
             crate::platform::shell::ShellError::Execute { code, .. } => {
                 AutostartError::Elevation { code }
             }
-            _ => AutostartError::NoExePath,
+            crate::platform::shell::ShellError::InteriorNul => AutostartError::Task {
+                action: "helper",
+                detail: "executable path contains an interior NUL".to_string(),
+            },
         })
     }
     #[cfg(not(windows))]

@@ -6,6 +6,17 @@
 
 use super::*;
 
+#[cfg(windows)]
+#[test]
+fn nul_terminated_requires_exactly_one_trailing_nul() {
+    assert!(nul_terminated(&[0x61, 0x62, 0]));
+    assert!(nul_terminated(&[0]));
+    assert!(!nul_terminated(&[]));
+    assert!(!nul_terminated(&[0x61, 0x62]));
+    assert!(!nul_terminated(&[0x61, 0, 0x62, 0]));
+    assert!(!nul_terminated(&[0x61, 0, 0]));
+}
+
 #[test]
 fn url_scheme_gate() {
     // https + allowlisted host passes.
