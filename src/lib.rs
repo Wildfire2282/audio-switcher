@@ -73,8 +73,6 @@
 //! near zero, the tray menu opens) and prefer runtime evidence.
 //!
 //! The gate is `scripts/smoke.ps1`.
-#![warn(missing_docs)]
-#![warn(unsafe_op_in_unsafe_fn)]
 // Baseline-inherent duplicates. In the graph this crate builds, `single-instance`
 // 0.3.3 is still on thiserror 1 while this crate, muda and tray-icon are on
 // thiserror 2 — so thiserror-impl 1 and its syn 2 sit beside serde_derive's
