@@ -305,7 +305,14 @@ unsafe fn activate_volume_callback() -> Result<(String, IAudioEndpointVolume), A
 #[cfg(windows)]
 pub(super) fn spawn_volume_notify_worker() {
     static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if STARTED.load(AtomicOrdering::Acquire) {
+    // Claim the spawn before attempting it: a check-then-act here let two
+    // concurrent constructors each spawn a process-lifetime worker (and race
+    // the `OnceLock` callback registration), because `STARTED` was only
+    // latched after the spawn returned.
+    if STARTED
+        .compare_exchange(false, true, AtomicOrdering::AcqRel, AtomicOrdering::Acquire)
+        .is_err()
+    {
         return;
     }
     let spawned = std::thread::Builder::new()
@@ -402,14 +409,16 @@ pub(super) fn spawn_volume_notify_worker() {
                 }
             }
         });
-    // Latched only once the thread exists, so a failed spawn stays retryable
-    // (`WasapiBackend` construction and the menu's Refresh both ask again), or
-    // external volume changes go dark for the process lifetime.
+    // The claim above already latched `STARTED`; a failed spawn clears it so
+    // the next ask retries (`WasapiBackend` construction and the menu's
+    // Refresh both ask again), or external volume changes go dark for the
+    // process lifetime.
     match spawned {
-        Ok(_thread) => {
-            STARTED.store(true, AtomicOrdering::Release);
+        Ok(_thread) => {}
+        Err(e) => {
+            STARTED.store(false, AtomicOrdering::Release);
+            tracing::warn!("volume-notify worker spawn failed: {e}");
         }
-        Err(e) => tracing::warn!("volume-notify worker spawn failed: {e}"),
     }
 }
 

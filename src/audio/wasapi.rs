@@ -73,9 +73,14 @@ impl WasapiBackend {
         };
         // Register once per process; an attempt that failed is retried by the
         // next construction instead of latching "done" over a lost registration.
+        // The compare-exchange claims the attempt so two concurrent
+        // constructions cannot both register.
         static REGISTERED: AtomicBool = AtomicBool::new(false);
-        if !REGISTERED.load(AtomicOrdering::Acquire) && register_notification_client() {
-            REGISTERED.store(true, AtomicOrdering::Release);
+        let claimed = REGISTERED
+            .compare_exchange(false, true, AtomicOrdering::AcqRel, AtomicOrdering::Acquire)
+            .is_ok();
+        if claimed && !register_notification_client() {
+            REGISTERED.store(false, AtomicOrdering::Release);
         }
         spawn_volume_notify_worker();
         s
