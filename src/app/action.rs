@@ -148,7 +148,13 @@ impl<B: AudioBackend> App<B> {
         // hotkeys are hand-edited only, so adopt the on-disk copy first: a menu
         // save must not rewrite an edit made since startup.
         let path = AppConfig::config_path();
-        self.cfg.merge_disk_hotkeys(&path);
+        if !self.cfg.merge_disk_hotkeys(&path) {
+            // The on-disk file exists but could not be read back (editor
+            // mid-write). Saving now would overwrite the edit the merge
+            // exists to protect, so the menu change stays session-only.
+            self.refresh_ui();
+            return;
+        }
         if let Err(e) = self.cfg.save_to(&path) {
             tracing::warn!("config save failed: {e}");
         }

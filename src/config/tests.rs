@@ -634,6 +634,34 @@ fn jsonc_quirks_neither_glue_tokens_nor_reset_the_file() {
 }
 
 #[test]
+fn merge_disk_hotkeys_refuses_to_clobber_an_unreadable_edit() {
+    // A half-written file (editor mid-save) must stop the caller's save:
+    // `false` is the signal, and the in-memory hotkeys stay untouched.
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(&path, r#"{"hotkeys":{"mute":"Ctrl+Alt+M""#).unwrap();
+    let mut session = AppConfig::default();
+    assert!(!session.merge_disk_hotkeys(&path));
+    assert_eq!(session.hotkeys.get(HotkeyAction::Mute), None);
+}
+
+#[test]
+fn merge_disk_hotkeys_salvages_hotkeys_from_a_partly_broken_file() {
+    // An unknown field elsewhere fails the strict parse, but the hotkeys
+    // object itself is intact and must survive the next menu save.
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(
+        &path,
+        r#"{"lang":"en","bogus":true,"hotkeys":{"mute":"ctrl+alt+m"}}"#,
+    )
+    .unwrap();
+    let mut session = AppConfig::default();
+    assert!(session.merge_disk_hotkeys(&path));
+    assert_eq!(session.hotkeys.get(HotkeyAction::Mute), Some("Ctrl+Alt+M"));
+}
+
+#[test]
 fn a_menu_save_keeps_hotkeys_edited_on_disk() {
     let dir = tempdir().unwrap();
     let path = AppConfig::config_path_for(dir.path());

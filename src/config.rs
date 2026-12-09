@@ -492,18 +492,56 @@ impl AppConfig {
     ///
     /// Hotkeys are hand-edited only, so a menu-driven save must not overwrite an
     /// edit made since startup: the setting applies on restart, and rewriting
-    /// the in-memory copy would discard it before that restart. A missing or
-    /// unparsable file leaves the in-memory value alone; the caller's save then
-    /// still writes a usable file.
-    pub(crate) fn merge_disk_hotkeys(&mut self, path: &Path) {
-        let Ok(bytes) = std::fs::read(path) else {
-            return;
+    /// the in-memory copy would discard it before that restart.
+    ///
+    /// Returns `false` when a file exists but neither a full parse nor a
+    /// salvage of its `hotkeys` object succeeded (an editor mid-write, say):
+    /// the caller must then skip the save entirely, because proceeding would
+    /// overwrite the very edit this merge exists to protect. A missing file
+    /// is `true` — there is nothing to protect and the save creates it.
+    pub(crate) fn merge_disk_hotkeys(&mut self, path: &Path) -> bool {
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return true,
+            Err(e) => {
+                tracing::warn!(
+                    "config {} unreadable ({e}); skipping save to protect on-disk edits",
+                    path.display()
+                );
+                return false;
+            }
         };
-        let Ok(disk) = serde_json::from_slice::<Self>(&strip_json_comments(&bytes)) else {
-            return;
-        };
-        self.hotkeys = disk.hotkeys;
-        self.hotkeys.normalize();
+        let stripped = strip_json_comments(&bytes);
+        if let Ok(disk) = serde_json::from_slice::<Self>(&stripped) {
+            self.hotkeys = disk.hotkeys;
+            self.hotkeys.normalize();
+            return true;
+        }
+        // The file as a whole does not parse (a typo elsewhere, a half-written
+        // save). The hotkeys object may still be intact: salvage just it
+        // rather than discarding the user's edit with the rest.
+        let salvaged = serde_json::from_slice::<serde_json::Value>(&stripped)
+            .ok()
+            .and_then(|value| value.get("hotkeys").cloned())
+            .and_then(|hotkeys| serde_json::from_value::<Hotkeys>(hotkeys).ok());
+        match salvaged {
+            Some(mut hotkeys) => {
+                hotkeys.normalize();
+                tracing::warn!(
+                    "config {} does not fully parse; adopted its on-disk hotkeys and left the rest untouched",
+                    path.display()
+                );
+                self.hotkeys = hotkeys;
+                true
+            }
+            None => {
+                tracing::warn!(
+                    "config {} does not parse and its hotkeys cannot be salvaged; skipping save to protect on-disk edits",
+                    path.display()
+                );
+                false
+            }
+        }
     }
 
     /// Test helper: config path inside a temp dir.
