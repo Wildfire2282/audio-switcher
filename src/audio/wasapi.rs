@@ -168,36 +168,71 @@ impl WasapiBackend {
         // borrowed for the block; `dev` and `vol` are owned by it), and the
         // event-context pointer stays valid for the call.
         unsafe {
-            if let Ok(dev) = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) {
-                if let Ok(id) = Self::device_id(&dev) {
-                    let name = Self::device_friendly_name(&dev);
-                    snap.default_device = Some(AudioDevice { id, name });
-                }
-                if let Ok(vol) = dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
-                    if let Ok(scalar) = vol.GetMasterVolumeLevelScalar() {
-                        // Contractually 0.0..=1.0; clamp so a lying driver cannot
-                        // break the 0..=100 invariant (NaN folds to 0 via the
-                        // saturating float-to-int cast).
-                        snap.volume = Some((scalar.clamp(0.0, 1.0) * 100.0).round() as u32);
-                    }
-                    if let Ok(m) = vol.GetMute() {
-                        snap.mute = Some(m.as_bool());
-                    }
-                    // Clamp inline so callers skip a second get_volume_and_mute.
-                    if cfg.volume_limit_enabled
-                        && let Some(volume) = snap.volume
-                    {
-                        let clamped = clamp_volume(volume, cfg);
-                        if clamped != volume {
-                            let v = clamped.min(100) as f32 / 100.0;
-                            if vol
-                                .SetMasterVolumeLevelScalar(v, &raw const SELF_EVENT_CONTEXT)
-                                .is_ok()
-                            {
-                                snap.volume = Some(clamped);
-                            }
+            // Every arm logs at debug: this snapshot runs on refresh/startup,
+            // not per notch, so a permanently unreadable default endpoint or
+            // volume reading must be diagnosable from the log instead of
+            // presenting as a silently missing device. Partial state still
+            // applies (volume without mute, device without volume).
+            match enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) {
+                Ok(dev) => {
+                    match Self::device_id(&dev) {
+                        Ok(id) => {
+                            let name = Self::device_friendly_name(&dev);
+                            snap.default_device = Some(AudioDevice { id, name });
+                        }
+                        Err(e) => {
+                            tracing::debug!("snapshot: default device id unreadable: {e}")
                         }
                     }
+                    match dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
+                        Ok(vol) => {
+                            match vol.GetMasterVolumeLevelScalar() {
+                                Ok(scalar) => {
+                                    // Contractually 0.0..=1.0; clamp so a lying driver cannot
+                                    // break the 0..=100 invariant (NaN folds to 0 via the
+                                    // saturating float-to-int cast).
+                                    snap.volume =
+                                        Some((scalar.clamp(0.0, 1.0) * 100.0).round() as u32);
+                                }
+                                Err(e) => {
+                                    tracing::debug!("snapshot: master volume level unreadable: {e}")
+                                }
+                            }
+                            match vol.GetMute() {
+                                Ok(m) => snap.mute = Some(m.as_bool()),
+                                Err(e) => {
+                                    tracing::debug!("snapshot: mute state unreadable: {e}")
+                                }
+                            }
+                            // Clamp inline so callers skip a second get_volume_and_mute.
+                            if cfg.volume_limit_enabled
+                                && let Some(volume) = snap.volume
+                            {
+                                let clamped = clamp_volume(volume, cfg);
+                                if clamped != volume {
+                                    let v = clamped.min(100) as f32 / 100.0;
+                                    match vol.SetMasterVolumeLevelScalar(
+                                        v,
+                                        &raw const SELF_EVENT_CONTEXT,
+                                    ) {
+                                        Ok(()) => snap.volume = Some(clamped),
+                                        // The cap is policy the user set; failing
+                                        // to enforce it must not be silent (the
+                                        // trait-default snapshot warns likewise).
+                                        Err(e) => tracing::warn!(
+                                            "snapshot: volume cap {clamped}% could not be enforced ({e}); endpoint left at {volume}%"
+                                        ),
+                                    }
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            tracing::debug!("snapshot: endpoint volume activation failed: {e}")
+                        }
+                    }
+                }
+                Err(e) => {
+                    tracing::debug!("snapshot: default endpoint unreadable: {e}")
                 }
             }
         }
@@ -283,13 +318,23 @@ impl WasapiBackend {
             // must not turn this into a giant allocation attempt) and let
             // `push` grow past it.
             let mut devices = Vec::with_capacity(count.min(64) as usize);
+            let mut skipped = 0u32;
             for i in 0..count {
-                if let Ok(dev) = collection.Item(i)
-                    && let Ok(id) = Self::device_id(&dev)
-                {
-                    let name = Self::device_friendly_name(&dev);
-                    devices.push(AudioDevice { id, name });
+                match collection.Item(i) {
+                    Ok(dev) => match Self::device_id(&dev) {
+                        Ok(id) => {
+                            let name = Self::device_friendly_name(&dev);
+                            devices.push(AudioDevice { id, name });
+                        }
+                        Err(_) => skipped += 1,
+                    },
+                    Err(_) => skipped += 1,
                 }
+            }
+            if skipped > 0 {
+                tracing::debug!(
+                    "device enumeration skipped {skipped} of {count} endpoints unreadable"
+                );
             }
             // Always update cache, even if empty — UI must see removal vs stale list.
             if flow == eCapture {
@@ -376,9 +421,11 @@ impl WasapiBackend {
         // is the ownership transfer the API documents.
         unsafe {
             let pw = device.GetId()?;
-            let s = pw.to_string().unwrap_or_default();
+            // A conversion failure propagates instead of becoming an empty
+            // id that downstream code treats as a real device.
+            let s = pw.to_string();
             CoTaskMemFree(Some(pw.0 as *const std::ffi::c_void));
-            Ok(s)
+            s.map_err(windows::core::Error::from)
         }
     }
 
@@ -401,7 +448,9 @@ impl WasapiBackend {
                 } else {
                     String::new()
                 };
-                let _ = PropVariantClear(&raw mut pv);
+                if let Err(e) = PropVariantClear(&raw mut pv) {
+                    tracing::debug!("device friendly name value not cleared: {e}");
+                }
                 if !s.is_empty() {
                     return s.chars().take(80).collect();
                 }
