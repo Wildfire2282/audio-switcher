@@ -379,7 +379,12 @@ pub(crate) fn unregister_all() {
     for action in HotkeyAction::ALL {
         if mask & bit(action) != 0 {
             // SAFETY: this thread registered the id in `register_all`.
-            let _ = unsafe { UnregisterHotKey(None, action.id()) };
+            if let Err(e) = unsafe { UnregisterHotKey(None, action.id()) } {
+                // The mask was already cleared, so a failure here (wrong
+                // thread) leaks the registration untracked; at least leave a
+                // trace instead of discarding the HRESULT.
+                tracing::warn!("UnregisterHotKey failed for {}: {e}", action.config_key());
+            }
         }
     }
 }
