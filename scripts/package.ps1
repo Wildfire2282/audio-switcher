@@ -2,8 +2,8 @@
 # Single-file release packaging: build -> verify self-containment -> stage dist.
 #
 # The artifact is one exe with nothing beside it:
-#   * icons + VERSIONINFO embedded by build.rs (winres)
-#   * DPI manifest embedded by build.rs (embed-manifest)
+#   * icons, VERSIONINFO and the DPI manifest embedded by build.rs
+#     (embed-resource, one generated .rc)
 #   * every dependency is a Rust static lib (rlib)
 #   * the MSVC CRT is linked statically (.cargo/config.toml), so no
 #     vcruntime140.dll / VC++ Redistributable is required on the target machine
