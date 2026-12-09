@@ -449,6 +449,14 @@ fn import_legacy_file(new_path: &Path, legacy_path: &Path) -> Option<AppConfig> 
         }
     };
     let cfg = match serde_json::from_slice::<AppConfig>(&strip_json_comments(&bytes)) {
+        Ok(cfg) if cfg.version > CURRENT_VERSION => {
+            tracing::warn!(
+                "legacy config {} is schema {} (newer than supported {CURRENT_VERSION}); ignored, starting from defaults",
+                legacy_path.display(),
+                cfg.version
+            );
+            return None;
+        }
         Ok(cfg) => AppConfig::migrate(cfg),
         Err(e) => {
             tracing::warn!(
@@ -570,6 +578,17 @@ impl AppConfig {
     fn load_from_bytes(bytes: &[u8], path: &Path) -> Self {
         let stripped = strip_json_comments(bytes);
         match serde_json::from_slice::<Self>(&stripped) {
+            Ok(cfg) if cfg.version > CURRENT_VERSION => {
+                // A newer build wrote this file. Renumbering it to the current
+                // schema would destroy fields whose meaning this build cannot
+                // know, so it takes the same loud path as a corrupt file:
+                // backup first, then defaults.
+                tracing::warn!(
+                    "config schema {} is newer than supported {CURRENT_VERSION}; backing up and resetting",
+                    cfg.version
+                );
+                Self::backup_and_reset(bytes, path)
+            }
             Ok(cfg) => Self::migrate(cfg),
             Err(e) => {
                 tracing::warn!("config parse failed ({e}); backing up and resetting");

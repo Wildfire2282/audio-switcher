@@ -164,6 +164,23 @@ fn migration_version_bump() {
 }
 
 #[test]
+fn future_schema_version_is_backed_up_and_reset_not_downgraded() {
+    // A newer build's file must not be silently renumbered to this schema:
+    // the next save would rewrite it in a format that loses what changed.
+    let (cfg, dir) = load_raw(
+        r#"{"version":99,"lang":"zh","volume_limit_enabled":false,"volume_limit":42,"autostart_mode":"off"}"#,
+    );
+    assert_eq!(cfg, AppConfig::default());
+    let backup = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|e| e.file_name().to_string_lossy().contains(".bak."))
+        .expect("a future-schema config must leave a backup");
+    let backed_up = std::fs::read_to_string(backup.path()).unwrap();
+    assert!(backed_up.contains("\"version\":99"), "{backed_up}");
+}
+
+#[test]
 fn migration_v1_zh_default_becomes_system() {
     // v1 defaulted to Zh; the implicit choice follows the system now.
     let dir = tempdir().unwrap();
@@ -355,6 +372,25 @@ fn legacy_file_imported_once_under_each_alias_spelling() {
         // Second run is a no-op (new path exists now).
         assert!(import_legacy_file(&new_path, &legacy_path).is_none());
     }
+}
+
+#[test]
+fn future_schema_legacy_file_is_ignored_not_imported() {
+    let dir = tempdir().unwrap();
+    let new_path = dir.path().join("new").join("config.json");
+    let legacy_path = dir.path().join("legacy").join("config.json");
+    std::fs::create_dir_all(legacy_path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &legacy_path,
+        r#"{"version":99,"lang":"en","volume_limit":42}"#,
+    )
+    .unwrap();
+    assert!(import_legacy_file(&new_path, &legacy_path).is_none());
+    assert!(
+        !new_path.exists(),
+        "a future legacy file must not be copied"
+    );
+    assert!(legacy_path.exists(), "the future legacy file must survive");
 }
 
 #[test]
