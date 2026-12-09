@@ -43,9 +43,9 @@ pub enum TrayError {
 
 /// Wrapper around `tray-icon`'s `TrayIcon` holding the menu handles.
 pub(crate) struct TrayWrapper {
-    pub tray: TrayIcon,
+    tray: TrayIcon,
     /// Kept alive for the tray icon's lifetime.
-    pub handles: MenuHandles,
+    handles: MenuHandles,
     /// Last mute state pushed to the icon.
     ///
     /// The volume wheel repaints feedback once per notch; an unconditional

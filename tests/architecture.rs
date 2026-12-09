@@ -71,9 +71,8 @@ fn ui_and_app_never_touch_win32() {
 /// back, because a tooltip is the obvious thing to add.
 #[test]
 fn tray_carries_no_tooltip() {
-    // The whole crate, not just `ui/tray.rs`: `TrayWrapper::tray` is a public
-    // field of a public type, so any layer can reach `set_tooltip` without a
-    // banned word ever appearing in the wrapper that owns the icon.
+    // The whole crate, not just `ui/tray.rs`: any layer reaching the icon
+    // would show up here, so the ban does not depend on field visibility.
     let src = stripped_source(".");
     for banned in [
         "with_tooltip",
