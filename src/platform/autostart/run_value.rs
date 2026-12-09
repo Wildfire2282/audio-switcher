@@ -2,11 +2,6 @@
 
 use super::{AutostartError, autostart_key_name, get_exe_path};
 
-/// Pre-scheme Run-value names that must be removed when the autostart scheme is
-/// (re-)applied. Locked by test: the cleanup must not miss a legacy name and
-/// must never include the canonical [`autostart_key_name`].
-pub(crate) const LEGACY_AUTOSTART_KEYS: &[&str] = &["audio-switcher", "Audio Switcher"];
-
 /// `HKCU` subkey holding the current-user logon `Run` values.
 pub(super) const RUN_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
 
@@ -346,60 +341,9 @@ pub(super) fn set_run_value(enable: bool) -> Result<(), AutostartError> {
     if let Some(result) = super::tests::run_write(enable) {
         return result;
     }
-    let result = if enable {
+    if enable {
         enable_run_value()
     } else {
         disable_run_value()
-    };
-    if result.is_ok() {
-        cleanup_legacy_keys();
-    }
-    result
-}
-
-/// Best effort: failures are logged, never fatal.
-pub(super) fn cleanup_legacy_keys() {
-    {
-        use windows::Win32::System::Registry::{
-            HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, RegCloseKey, RegDeleteValueW, RegOpenKeyExW,
-        };
-        use windows::core::PCWSTR;
-
-        let run_w = crate::platform::utf16::wide_z(RUN_KEY);
-        let mut hkey = HKEY(std::ptr::null_mut());
-        // SAFETY: RegOpenKeyExW with a subkey string living through the call;
-        // `hkey` is written only on success.
-        let opened = unsafe {
-            RegOpenKeyExW(
-                HKEY_CURRENT_USER,
-                PCWSTR(run_w.as_ptr()),
-                None,
-                KEY_SET_VALUE,
-                &raw mut hkey,
-            )
-        };
-        if is_absent(opened) {
-            // Nothing was ever installed under the current-user Run key.
-            return;
-        }
-        if opened.is_err() {
-            tracing::warn!("legacy autostart cleanup: cannot open Run key");
-            return;
-        }
-        for name in LEGACY_AUTOSTART_KEYS {
-            let name_w = crate::platform::utf16::wide_z(name);
-            // SAFETY: key handle valid, name string alive through the call.
-            let status = unsafe { RegDeleteValueW(hkey, PCWSTR(name_w.as_ptr())) };
-            if status.is_ok() {
-                tracing::debug!("legacy autostart cleanup: removed {name}");
-            } else {
-                // Usually "no such value", which is the normal case.
-                tracing::debug!("legacy autostart cleanup: {name} not removed ({status:?})");
-            }
-        }
-        // SAFETY: balances the successful RegOpenKeyExW above, exactly once.
-        unsafe {
-            let _ = RegCloseKey(hkey);
-        }
     }
 }

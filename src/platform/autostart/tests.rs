@@ -4,6 +4,11 @@
 //! an agent changing this module reads the module, and one changing the
 //! behaviour reads this file. `use super::*` still reaches every private item.
 
+use super::run_value::{
+    RUN_APPROVED_KEY, RUN_KEY, STARTUP_APPROVED_ENABLED, disable_run_value, enable_run_value,
+    startup_approved_state,
+};
+use super::task::{classify_query_result, describe, task_exists};
 use super::*;
 
 #[test]
@@ -23,9 +28,6 @@ fn key_names_locked() {
         autostart_key_name(),
         crate::display_name_for(crate::TOOL_ID)
     );
-    // The cleanup must catch the legacy names and never the canonical one.
-    assert_eq!(LEGACY_AUTOSTART_KEYS, &["audio-switcher", "Audio Switcher"]);
-    assert!(!LEGACY_AUTOSTART_KEYS.contains(&autostart_key_name()));
 }
 
 #[test]

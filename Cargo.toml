@@ -49,7 +49,7 @@ features = [
   "Win32_System_Variant", # VT_LPWSTR (real)
   "Win32_Media_Audio", # MMDeviceEnumerator, IMMNotificationClient (real)
   "Win32_Devices_FunctionDiscovery", # PKEY_Device_FriendlyName (real)
-  "Win32_System_Registry", # legacy autostart Run-value cleanup only (autostart)
+  "Win32_System_Registry", # Run value + StartupApproved marker for autostart (autostart)
   "Win32_Graphics_Gdi", # MonitorFromWindow for dialog centering (dialog)
   "Win32_System_SystemInformation", # GetTickCount64 monotonic clock (real)
   "Win32_Globalization", # GetUserDefaultLocaleName for Lang::System (locale)
