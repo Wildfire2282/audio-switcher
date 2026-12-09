@@ -103,7 +103,7 @@ pub(super) fn run_helper(action: &str) -> Result<(), AutostartError> {
     }
     #[cfg(windows)]
     {
-        let exe = get_exe_path().ok_or(AutostartError::NoExePath)?;
+        let exe = get_exe_path().map_err(AutostartError::NoExePath)?;
         let target = crate::platform::utf16::wide_z(&exe.to_string_lossy());
         let params = crate::platform::utf16::wide_z(&format!("{HELPER_ARG_PREFIX}{action}"));
         crate::platform::shell::execute_runas(&target, &params).map_err(|e| match e {
@@ -128,7 +128,7 @@ pub(super) fn run_helper(action: &str) -> Result<(), AutostartError> {
 
 /// Create the logon task for the current exe. Runs in the elevated helper.
 pub(super) fn create_task() -> Result<(), AutostartError> {
-    let exe = get_exe_path().ok_or(AutostartError::NoExePath)?;
+    let exe = get_exe_path().map_err(AutostartError::NoExePath)?;
     let name = autostart_key_name();
     // `/TR` takes a command line, so a path with spaces must carry its own
     // quotes through to `schtasks`; without them the tool splits the path at the

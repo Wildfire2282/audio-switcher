@@ -49,8 +49,8 @@ pub enum AutostartMode {
 /// Autostart failure. The `#[error]` text is the user-visible message.
 #[derive(Debug, Error)]
 pub(crate) enum AutostartError {
-    #[error("cannot determine executable path")]
-    NoExePath,
+    #[error("cannot determine executable path: {0}")]
+    NoExePath(#[source] std::io::Error),
     #[error("failed to enable autostart: {0}")]
     Enable(#[source] std::io::Error),
     #[error("failed to disable autostart: {0}")]
@@ -88,9 +88,8 @@ pub(crate) fn autostart_key_name() -> &'static str {
 /// Command-line switch that turns this process into the elevated helper.
 pub(crate) const HELPER_ARG_PREFIX: &str = "--autostart-helper=";
 
-#[must_use]
-pub(crate) fn get_exe_path() -> Option<PathBuf> {
-    std::env::current_exe().ok()
+pub(crate) fn get_exe_path() -> Result<PathBuf, std::io::Error> {
+    std::env::current_exe()
 }
 
 /// The scheduled-task half comes from a cache (see [`refresh_admin_task_cache`])

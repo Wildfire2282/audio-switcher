@@ -69,7 +69,7 @@ fn an_unreadable_state_is_unknown_never_off() {
 
 #[test]
 fn exe_path_available_in_tests() {
-    assert!(get_exe_path().is_some());
+    assert!(get_exe_path().is_ok());
 }
 
 #[test]

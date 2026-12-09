@@ -63,7 +63,7 @@ pub(super) fn enable_run_value() -> Result<(), AutostartError> {
     };
     use windows::core::PCWSTR;
 
-    let exe = get_exe_path().ok_or(AutostartError::NoExePath)?;
+    let exe = get_exe_path().map_err(AutostartError::NoExePath)?;
     let command = crate::platform::utf16::wide_z(&format!("\"{}\"", exe.display()));
     let value: Vec<u8> = command.iter().flat_map(|unit| unit.to_le_bytes()).collect();
     let name = crate::platform::utf16::wide_z(autostart_key_name());
