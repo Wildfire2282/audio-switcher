@@ -52,6 +52,11 @@ pub struct WasapiBackend {
     input_cache_time: Option<Instant>,
     // Reuse the enumerator/endpoint across startup batch queries (fewer CoCreateInstance calls).
     cached_enumerator: Option<windows::Win32::Media::Audio::IMMDeviceEnumerator>,
+    // The enumerator is an STA-com object: this backend must stay on the
+    // thread that initialized COM (see the module doc). The marker makes
+    // that a type-level fact (`!Send` + `!Sync`) instead of a convention a
+    // refactor could silently violate by moving the backend to a worker.
+    _marker: std::marker::PhantomData<*const ()>,
 }
 
 #[cfg(windows)]
@@ -64,6 +69,7 @@ impl WasapiBackend {
             input_cached: None,
             input_cache_time: None,
             cached_enumerator: None,
+            _marker: std::marker::PhantomData,
         };
         // Register once per process; an attempt that failed is retried by the
         // next construction instead of latching "done" over a lost registration.
@@ -523,6 +529,9 @@ impl AudioBackend for WasapiBackend {
 pub struct WasapiBackend {
     cached: Option<Vec<AudioDevice>>,
     cache_time: Option<Instant>,
+    // Shape parity with the Windows backend: `!Send` + `!Sync`, so the type
+    // cannot silently acquire thread mobility if the stub ever grows COM state.
+    _marker: std::marker::PhantomData<*const ()>,
 }
 #[cfg(not(windows))]
 impl WasapiBackend {
@@ -530,6 +539,7 @@ impl WasapiBackend {
         Self {
             cached: None,
             cache_time: None,
+            _marker: std::marker::PhantomData,
         }
     }
     pub fn clear_cache(&mut self) {

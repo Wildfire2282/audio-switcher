@@ -581,10 +581,11 @@ fn create_device_notifier() -> windows::Win32::Media::Audio::IMMNotificationClie
 /// stops noticing device changes.
 ///
 /// The manual client object is stateless and only touches `DEVICE_CHANGED`
-/// atomics, so it is effectively `Send`/`Sync` even though COM STA objects are
+/// atomics, so it is effectively `Send` even though COM STA objects are
 /// normally thread-affine. Creation and registration happen on the main STA
 /// thread, and `OnceLock` only extends lifetime — no cross-thread COM call is
-/// made through the holder.
+/// made through the holder. `Sync` is deliberately not implemented: the
+/// holder is only ever reached through its `Mutex`, which needs `Send` alone.
 struct NotifierHolder {
     #[allow(dead_code)]
     enumerator: IMMDeviceEnumerator,
@@ -596,9 +597,6 @@ struct NotifierHolder {
 // and thread-safe. Register is called once on the main STA thread; holding
 // the client for lifetime is sound.
 unsafe impl Send for NotifierHolder {}
-#[cfg(windows)]
-// SAFETY: see Send impl.
-unsafe impl Sync for NotifierHolder {}
 #[cfg(windows)]
 static NOTIFIER_HOLDER: Mutex<Option<NotifierHolder>> = Mutex::new(None);
 
