@@ -12,7 +12,7 @@ use crate::audio::AudioBackend;
 use crate::config::{AppConfig, Lang};
 use crate::platform::hotkey::HotkeyAction;
 use crate::platform::osd::VISIBLE_MS;
-use crate::platform::{AutostartMode, autostart_state, pump};
+use crate::platform::{AutostartMode, autostart_state, pump, refresh_admin_task_cache};
 use crate::ui::MenuState;
 use crate::ui::i18n::tr;
 use crate::ui::osd::format as format_osd;
@@ -179,8 +179,13 @@ impl<B: AudioBackend> App<B> {
             }
             MenuAction::Refresh => {
                 // Manual fallback for sleep-resume/callback loss: drop caches,
-                // re-enumerate, and rebuild the UI from fresh state.
+                // re-enumerate, and rebuild the UI from fresh state. The
+                // autostart task cache is refreshed too — it is normally
+                // populated only at startup, so without this the one
+                // user-invoked recovery action could not correct a stale or
+                // grayed autostart group (e.g. the task deleted by hand).
                 self.backend.clear_cache();
+                refresh_admin_task_cache();
                 self.refresh_ui();
             }
             MenuAction::OpenMixer => {
