@@ -2,9 +2,10 @@
 //!
 //! `AppConfig` is stored as JSON at `%APPDATA%\audio-switcher\config.json`
 //! (kebab-case dir from `TOOL_ID`). Lookup chain: `%APPDATA%` → then
-//! `%LOCALAPPDATA%` → then temp (degraded: in-memory load still works, every
-//! save logs a warning). The `./config.json` fallback is banned (`Program
-//! Files` is not writable). Unknown fields are rejected so config typos fail
+//! `%LOCALAPPDATA%` → then temp (degraded: in-memory load still works, and
+//! startup logs a warning because the temp directory is cleanup-prone). The
+//! `./config.json` fallback is banned (`Program Files` is not writable).
+//! Unknown fields are rejected so config typos fail
 //! loudly (backup + reset to defaults). If backup fails, defaults remain
 //! in memory and the session refuses saves to preserve the original file.
 
@@ -25,8 +26,10 @@ const CURRENT_VERSION: u32 = 4;
 /// Legacy (v1, PascalCase) config filename for one-time import.
 const LEGACY_DIR_NAME: &str = "AudioSwitcher";
 
-/// Cached config path — computed once per process.
-static CONFIG_PATH_CACHE: LazyLock<PathBuf> = LazyLock::new(|| resolve_config_path().0);
+/// Cached config path plus its degraded flag — computed once per process.
+/// The flag is kept, not discarded: a session living in the shared temp
+/// directory must say so at startup.
+static CONFIG_PATH_CACHE: LazyLock<(PathBuf, bool)> = LazyLock::new(resolve_config_path);
 
 /// UI language. `System` (the default) follows the OS locale once at startup;
 /// live re-resolution is deferred (no locale listener is installed).
@@ -466,7 +469,7 @@ impl AppConfig {
     /// Returns the cached config file path.
     #[must_use]
     pub fn config_path() -> PathBuf {
-        CONFIG_PATH_CACHE.clone()
+        CONFIG_PATH_CACHE.0.clone()
     }
 
     /// Returns the cached config folder (parent of [`Self::config_path`]).
@@ -517,6 +520,12 @@ impl AppConfig {
     /// Imports the legacy PascalCase file once when the new path is missing.
     #[must_use]
     pub fn load() -> Self {
+        if CONFIG_PATH_CACHE.1 {
+            tracing::warn!(
+                "no absolute APPDATA or LOCALAPPDATA; config lives in the shared temp directory ({}) and may be cleaned up",
+                Self::config_path().display()
+            );
+        }
         let path = Self::config_path();
         if !path.exists()
             && let Some(legacy) = legacy_config_path()
@@ -635,7 +644,8 @@ impl AppConfig {
 
     /// Synchronous atomic save: write to a unique temporary file alongside the
     /// target then rename. The unique suffix avoids races between concurrent
-    /// callers. Warns when writing to the degraded temp fallback.
+    /// callers. A degraded temp-fallback config warns once at startup (see
+    /// [`Self::load`]), not on every save.
     /// The file is JSONC: [`config_comment_header`] is written above the JSON
     /// body so users learn the manual hotkey format in place.
     ///
