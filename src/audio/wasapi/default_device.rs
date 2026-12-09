@@ -24,7 +24,8 @@ type SetDefaultEndpointFn =
 /// primary offset with `S_OK` counts, so a mis-probe surfaces as an error
 /// never as an out-of-bounds vtable read, and never as a call into a method
 /// the object was not asked for: the vtable pointer and the primary-offset
-/// slot are null-checked before the call, and a candidate whose IID
+/// slot are null-checked before the call (the QueryInterface slot and the
+/// Release slot as well as the primary offset), and a candidate whose IID
 /// `QueryInterface` refuses is skipped rather than called blind.
 #[cfg(windows)]
 pub(super) unsafe fn set_default_endpoint_raw(
@@ -94,56 +95,74 @@ pub(super) unsafe fn set_default_endpoint_raw(
         // SAFETY: deref of a COM object pointer is sound when non-null; the
         // vtable pointer itself is checked below before any slot read.
         let vtbl_unk = unsafe { *(raw_unk as *mut *mut *mut std::ffi::c_void) };
-        if !vtbl_unk.is_null() {
-            // SAFETY: slot 0 of any COM vtable is IUnknown::QueryInterface.
-            let qi: QiFn = unsafe { std::mem::transmute(*vtbl_unk) };
-            let mut iface: *mut std::ffi::c_void = std::ptr::null_mut();
-            // SAFETY: `qi` is the object's own QueryInterface; `iid` borrows a
-            // live GUID and `iface` is a valid out-pointer.
-            let hr_qi = unsafe { qi(raw_unk, std::ptr::from_ref(&iid), &mut iface) };
-            if hr_qi.is_err() {
-                probe_err.get_or_insert(windows::core::Error::from(hr_qi));
-            }
-            if hr_qi.is_ok() && !iface.is_null() {
-                // SAFETY: `iface` came from a successful QI; its vtable read is
-                // null-checked before the primary-offset slot is touched.
-                let vtbl_iface = unsafe { *(iface as *mut *mut *mut std::ffi::c_void) };
-                if !vtbl_iface.is_null() {
-                    // SAFETY: primary offset holds SetDefaultEndpoint for the
-                    // candidate IID by the header contract above; a mismatch
-                    // fails the HRESULT check and is never treated as success.
-                    let slot = unsafe { *vtbl_iface.add(primary_off) };
-                    let hr = if slot.is_null() {
-                        // Calling a null slot would be a jump to address zero,
-                        // so a candidate that has none is reported exactly like
-                        // a refused QI.
-                        windows::core::HRESULT(0x8000_4002_u32 as i32)
-                    } else {
-                        // SAFETY: `slot` is the non-null primary-offset method
-                        // for this IID by the header contract above.
-                        let func: SetDefaultEndpointFn = unsafe { std::mem::transmute(slot) };
-                        // SAFETY: `iface` is live until the Release below and
-                        // `wide` outlives the call.
-                        unsafe { func(iface, PCWSTR(wide.as_ptr()), role) }
-                    };
-                    // SAFETY: slot 2 of any COM vtable is IUnknown::Release; the
-                    // pointer comes from the live interface `iface`.
-                    let rel: ReleaseFn = unsafe { std::mem::transmute(*vtbl_iface.add(2)) };
-                    // SAFETY: `rel` is that Release, called once on the interface
-                    // it belongs to; this balances exactly the QI above.
-                    unsafe { rel(iface) };
-                    if hr.is_ok() {
-                        return Ok(());
-                    }
-                    set_err.get_or_insert(windows::core::Error::from(hr));
-                    // On Vista, a failed primary offset stops probing this CLSID:
-                    // trying the other offset could fake S_OK; move to the next CLSID.
-                    continue;
-                }
-                // No release fallback belongs here: a successful QI always
-                // yields a vtable, and without one `Release` cannot be reached.
-            }
+        if vtbl_unk.is_null() {
+            continue;
         }
+        // SAFETY: `vtbl_unk` was just checked non-null, and every slot read
+        // below is null-checked before the call, exactly like the primary
+        // offset always was: a degenerate object (a future Windows build, a
+        // hijacked per-user CLSID registration) must surface as a probe
+        // failure, never as a jump to address zero.
+        let qi_slot = unsafe { *vtbl_unk };
+        if qi_slot.is_null() {
+            probe_err.get_or_insert(windows::core::Error::from(HRESULT(0x8000_4002_u32 as i32)));
+            continue;
+        }
+        // SAFETY: slot 0 of any COM vtable is IUnknown::QueryInterface.
+        let qi: QiFn = unsafe { std::mem::transmute(qi_slot) };
+        let mut iface: *mut std::ffi::c_void = std::ptr::null_mut();
+        // SAFETY: `qi` is the object's own QueryInterface; `iid` borrows a
+        // live GUID and `iface` is a valid out-pointer.
+        let hr_qi = unsafe { qi(raw_unk, std::ptr::from_ref(&iid), &mut iface) };
+        if hr_qi.is_err() {
+            probe_err.get_or_insert(windows::core::Error::from(hr_qi));
+            continue;
+        }
+        if iface.is_null() {
+            continue;
+        }
+        // SAFETY: `iface` came from a successful QI; its vtable read is
+        // null-checked before any slot is touched.
+        let vtbl_iface = unsafe { *(iface as *mut *mut *mut std::ffi::c_void) };
+        if vtbl_iface.is_null() {
+            // The QI reference necessarily leaks here: with no vtable there is
+            // no Release slot to call. Accepted for a degenerate COM object —
+            // the alternative is guessing a function pointer.
+            continue;
+        }
+        // SAFETY: primary offset holds SetDefaultEndpoint for the
+        // candidate IID by the header contract above; a mismatch
+        // fails the HRESULT check and is never treated as success.
+        let slot = unsafe { *vtbl_iface.add(primary_off) };
+        let hr = if slot.is_null() {
+            // Calling a null slot would be a jump to address zero,
+            // so a candidate that has none is reported exactly like
+            // a refused QI.
+            HRESULT(0x8000_4002_u32 as i32)
+        } else {
+            // SAFETY: `slot` is the non-null primary-offset method
+            // for this IID by the header contract above.
+            let func: SetDefaultEndpointFn = unsafe { std::mem::transmute(slot) };
+            // SAFETY: `iface` is live until the Release below and
+            // `wide` outlives the call.
+            unsafe { func(iface, PCWSTR(wide.as_ptr()), role) }
+        };
+        // SAFETY: slot 2 of any COM vtable is IUnknown::Release; the
+        // pointer comes from the live interface `iface`.
+        let rel_slot = unsafe { *vtbl_iface.add(2) };
+        if !rel_slot.is_null() {
+            // SAFETY: slot 2 is IUnknown::Release and was just checked non-null.
+            let rel: ReleaseFn = unsafe { std::mem::transmute(rel_slot) };
+            // SAFETY: `rel` is that Release, called once on the interface
+            // it belongs to; this balances exactly the QI above.
+            unsafe { rel(iface) };
+        }
+        if hr.is_ok() {
+            return Ok(());
+        }
+        set_err.get_or_insert(windows::core::Error::from(hr));
+        // On Vista, a failed primary offset stops probing this CLSID:
+        // trying the other offset could fake S_OK; move to the next CLSID.
         // No fallback through the bare `IUnknown`: the slot only *is*
         // `SetDefaultEndpoint` for the interface the QI asked for, and calling
         // it without that interface means guessing a signature the object never
