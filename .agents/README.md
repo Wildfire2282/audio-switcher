@@ -11,7 +11,7 @@ New-Item -ItemType Junction -Path .claude\skills\rust-best-practices -Target (Re
 
 | 技能 | 上游 | 固定版本 | 许可 |
 | --- | --- | --- | --- |
-| `rust-best-practices` | https://github.com/morganlinton/BeautifulRust | 1.5.0，commit `40db61c`（2026-10-30） | MIT（见 `skills/rust-best-practices/LICENSE`） |
+| `rust-best-practices` | https://github.com/morganlinton/BeautifulRust | 1.6.0，commit `0166ad7`（2026-11-08） | MIT（见 `skills/rust-best-practices/LICENSE`） |
 | `rust-review` | 同上 | 同上 | MIT（见 `skills/rust-review/LICENSE`） |
 | `rust-port` | 同上 | 同上 | MIT（见 `skills/rust-port/LICENSE`） |
 
@@ -20,7 +20,7 @@ New-Item -ItemType Junction -Path .claude\skills\rust-best-practices -Target (Re
 ## 升级
 
 ```sh
-git clone --depth 1 --branch v1.5.0 https://github.com/morganlinton/BeautifulRust.git /tmp/beautiful-rust
+git clone --depth 1 --branch v1.6.0 https://github.com/morganlinton/BeautifulRust.git /tmp/beautiful-rust
 for s in rust-best-practices rust-review rust-port; do
   cp /tmp/beautiful-rust/skills/$s/SKILL.md /tmp/beautiful-rust/LICENSE .agents/skills/$s/
   rm -rf .agents/skills/$s/references
