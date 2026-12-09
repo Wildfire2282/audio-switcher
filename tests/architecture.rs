@@ -109,6 +109,8 @@ fn windows_features_are_the_approved_set() {
         "Win32_Globalization",
         "Win32_UI_Input_KeyboardAndMouse",
         "Win32_System_LibraryLoader",
+        "Win32_System_Threading",
+        "Win32_Security",
     ];
 
     let manifest = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))

@@ -73,12 +73,11 @@
 //! near zero, the tray menu opens) and prefer runtime evidence.
 //!
 //! The gate is `scripts/smoke.ps1`.
-// Baseline-inherent duplicates. In the graph this crate builds, `single-instance`
-// 0.3.3 is still on thiserror 1 while this crate, muda and tray-icon are on
-// thiserror 2 — so thiserror-impl 1 and its syn 2 sit beside serde_derive's
-// syn 3. The rest clippy reports (the GTK/glib stack under tray-icon and nix
-// under single-instance: bitflags, memoffset, miniz_oxide, proc-macro-crate,
-// syn 1, toml_edit) is resolved for other targets and never compiled here.
+// Baseline-inherent duplicates in the graph this crate builds for Windows:
+// `windows`' proc-macros are on syn 2 while serde_derive/thiserror-impl 2 are
+// on syn 3, and windows-sys (via muda/tray-icon) carries windows-link 0.2
+// beside windows-core's 0.101. The rest clippy reports (the GTK/glib stack
+// under tray-icon/muda) is resolved for other targets and never compiled here.
 // Locked: removing one is a dependency decision, not a code change. Re-check
 // with `cargo tree -d` on every baseline bump; a new duplicate in the graph we
 // build is a review failure, not a line to add here.
