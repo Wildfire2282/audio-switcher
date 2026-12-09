@@ -102,8 +102,9 @@ fn in_menu_mode() -> bool {
 /// # Safety
 ///
 /// Windows invokes this on the hook thread: `n_code >= 0` guarantees `l_param`
-/// points to a valid `MSLLHOOKSTRUCT` (only then is it dereferenced); other
-/// codes skip straight to forwarding. `CallNextHookEx` is always safe to call.
+/// points to a valid `MSLLHOOKSTRUCT` (only then is it dereferenced, and a null
+/// `l_param` skips the harvest); other codes skip straight to forwarding.
+/// `CallNextHookEx` is always safe to call.
 #[cfg(windows)]
 unsafe extern "system" fn hook_proc(
     n_code: i32,
@@ -113,7 +114,7 @@ unsafe extern "system" fn hook_proc(
     use windows::Win32::UI::WindowsAndMessaging::{CallNextHookEx, MSLLHOOKSTRUCT, WM_MOUSEWHEEL};
     if n_code >= 0 {
         let msg = w_param.0 as u32;
-        if msg == WM_MOUSEWHEEL {
+        if msg == WM_MOUSEWHEEL && l_param.0 != 0 {
             if !in_menu_mode() {
                 // SAFETY: per Win32 contract l_param points to MSLLHOOKSTRUCT
                 let info = unsafe { &*(l_param.0 as *const MSLLHOOKSTRUCT) };

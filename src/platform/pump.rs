@@ -211,7 +211,10 @@ pub(crate) fn pump_messages() -> bool {
                 // `RegisterHotKey(None, ..)` binds to this thread and posts
                 // `WM_HOTKEY` with a null window: `DispatchMessageW` would
                 // drop it, so route the action to the hotkey module instead.
-                crate::platform::hotkey::note_pending(msg.wParam.0 as i32);
+                // A forged `WM_HOTKEY` posted to this thread could carry a
+                // wParam that wraps into a valid action id under `as i32`;
+                // an out-of-range id becomes 0, which `from_id` ignores.
+                crate::platform::hotkey::note_pending(i32::try_from(msg.wParam.0).unwrap_or(0));
                 continue;
             }
             if msg.message == WAKE_MESSAGE {
