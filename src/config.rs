@@ -16,6 +16,10 @@ use std::sync::LazyLock;
 use crate::platform::autostart::AutostartMode;
 use crate::platform::hotkey::{Hotkey, HotkeyAction};
 
+mod jsonc;
+
+use jsonc::strip_json_comments;
+
 /// Current config schema version. v2 migrates the v1 `Zh` default to `System`
 /// (v1 could not distinguish an explicit `zh` choice from the old default, so
 /// explicit `zh` users re-pick once). v3 adds the opt-in `hotkeys` object (absent
@@ -338,62 +342,6 @@ pub fn config_comment_header(path: &Path) -> String {
     //   被其他程序占用的组合会弹窗并本次运行不生效；该设置仍留在此文件中。\n",
         location
     )
-}
-
-/// Strip `//` line comments and `/* */` blocks outside strings (JSONC).
-///
-/// `//` inside a string (e.g. a value) is preserved. A leading UTF-8 BOM is
-/// skipped: Notepad and other editors can save one, and serde would otherwise
-/// reject an otherwise valid hand-edited file. Invalid UTF-8 is returned
-/// unchanged so the caller still fails loudly with backup+reset.
-fn strip_json_comments(bytes: &[u8]) -> Vec<u8> {
-    let Ok(text) = std::str::from_utf8(bytes) else {
-        return bytes.to_vec();
-    };
-    // An editor-added BOM is encoding noise, not a JSON token.
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    let mut in_string = false;
-    let mut escaped = false;
-    while let Some(c) = chars.next() {
-        if in_string {
-            out.push(c);
-            if escaped {
-                escaped = false;
-            } else if c == '\\' {
-                escaped = true;
-            } else if c == '"' {
-                in_string = false;
-            }
-            continue;
-        }
-        if c == '"' {
-            in_string = true;
-            out.push(c);
-        } else if c == '/' && chars.peek() == Some(&'/') {
-            for c2 in chars.by_ref() {
-                if c2 == '\n' {
-                    out.push('\n');
-                    break;
-                }
-            }
-        } else if c == '/' && chars.peek() == Some(&'*') {
-            chars.next();
-            let mut prev_star = false;
-            for c2 in chars.by_ref() {
-                if c2 == '\n' {
-                    out.push('\n');
-                } else if prev_star && c2 == '/' {
-                    break;
-                }
-                prev_star = c2 == '*';
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out.into_bytes()
 }
 
 /// Resolve `(path, degraded)` from explicit roots. Pure for tests; the live

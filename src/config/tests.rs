@@ -611,6 +611,29 @@ fn line_and_block_comments_are_stripped_outside_strings() {
 }
 
 #[test]
+fn jsonc_quirks_neither_glue_tokens_nor_reset_the_file() {
+    // A trailing comma is a hand-editing habit, not corruption.
+    let (cfg, _dir) = load_raw(
+        r#"{"version":4,"lang":"en","volume_limit":42,"hotkeys":{"mute":"Ctrl+Alt+M",},}"#,
+    );
+    assert_eq!(cfg.lang, Lang::En);
+    assert_eq!(cfg.volume_limit, 42);
+    assert_eq!(cfg.hotkeys.get(HotkeyAction::Mute), Some("Ctrl+Alt+M"));
+
+    // Commas inside strings are data, not syntax.
+    assert_eq!(
+        strip_json_comments(br#"{"a":",]}"}"#),
+        br#"{"a":",]}"}"#.to_vec()
+    );
+
+    // A block comment between digits must not glue them into a new number:
+    // `2/*x*/5` is not `25`, so the file fails loudly instead of parsing as
+    // a limit nobody chose.
+    let (cfg, _dir) = load_raw(r#"{"version":4,"lang":"en","volume_limit":2/*x*/5}"#);
+    assert_eq!(cfg, AppConfig::default());
+}
+
+#[test]
 fn a_menu_save_keeps_hotkeys_edited_on_disk() {
     let dir = tempdir().unwrap();
     let path = AppConfig::config_path_for(dir.path());
