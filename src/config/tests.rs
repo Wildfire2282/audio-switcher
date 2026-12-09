@@ -181,6 +181,36 @@ fn future_schema_version_is_backed_up_and_reset_not_downgraded() {
 }
 
 #[test]
+fn volume_limit_degrades_at_the_field_not_the_file() {
+    // The tolerant legacy field: a bad value costs the field (default 25),
+    // never the language/autostart/hotkeys around it. An integral float is
+    // a hand-editing accident and reads as its integer.
+    for (raw_limit, expected) in [
+        ("50.0", 50),
+        ("50.5", 25),
+        ("-5", 25),
+        ("\"abc\"", 25),
+        ("\"50.0\"", 50),
+        ("0", 25),
+        ("200", 25),
+        ("true", 25),
+    ] {
+        let raw = format!(
+            r#"{{"version":4,"lang":"en","volume_limit_enabled":true,"volume_limit":{raw_limit},"autostart_mode":"off"}}"#
+        );
+        let (cfg, dir) = load_raw(&raw);
+        assert_eq!(cfg.volume_limit, expected, "volume_limit={raw_limit}");
+        assert_eq!(cfg.lang, Lang::En, "volume_limit={raw_limit}");
+        assert_eq!(cfg.autostart_mode, AutostartMode::Off, "{raw_limit}");
+        let backup = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|e| e.file_name().to_string_lossy().contains(".bak."));
+        assert!(!backup, "volume_limit={raw_limit} must not reset the file");
+    }
+}
+
+#[test]
 fn migration_v1_zh_default_becomes_system() {
     // v1 defaulted to Zh; the implicit choice follows the system now.
     let dir = tempdir().unwrap();

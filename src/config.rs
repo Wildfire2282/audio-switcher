@@ -93,22 +93,51 @@ impl Lang {
     }
 }
 
+/// An integral `f64` in `u32` range as `u32`; anything else is `None`.
+/// `50.0` is a hand-editing accident (an editor or a script rewriting the
+/// JSON), not a different setting, so it reads as `50`.
+fn integral_u32(value: f64) -> Option<u32> {
+    if value.is_finite() && value.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&value) {
+        Some(value as u32)
+    } else {
+        None
+    }
+}
+
+/// Tolerant reader for the one hand-edited numeric field.
+///
+/// Every other field fails the whole parse on a bad value (backup + reset),
+/// but `volume_limit` has always been the tolerant legacy field (aliases,
+/// string form): an unreadable value degrades to the default with a warning
+/// and the rest of the file survives — the same field-level rule the hotkey
+/// normalizer applies to a bad combo. An out-of-range *integer* still parses
+/// here and is reset (now loudly) by [`AppConfig::migrate`].
 fn deserialize_volume_limit<'de, D>(de: D) -> Result<u32, D::Error>
 where
     D: Deserializer<'de>,
 {
-    use serde::de::Error as DeError;
     let v = serde_json::Value::deserialize(de)?;
-    match v {
+    let parsed = match &v {
         serde_json::Value::Number(n) => n
             .as_u64()
             .and_then(|x| u32::try_from(x).ok())
-            .ok_or_else(|| DeError::custom("invalid volume_limit")),
+            .or_else(|| n.as_f64().and_then(integral_u32)),
         serde_json::Value::String(s) => s
             .trim()
             .parse::<u32>()
-            .map_err(|_| DeError::custom("invalid volume_limit")),
-        _ => Err(DeError::custom("invalid volume_limit")),
+            .ok()
+            .or_else(|| s.trim().parse::<f64>().ok().and_then(integral_u32)),
+        _ => None,
+    };
+    match parsed {
+        Some(limit) => Ok(limit),
+        None => {
+            tracing::warn!(
+                "volume_limit {v} is not a readable number; using the default {}",
+                default_volume_limit()
+            );
+            Ok(default_volume_limit())
+        }
     }
 }
 
@@ -630,6 +659,11 @@ impl AppConfig {
         cfg.version = CURRENT_VERSION;
         if !(1..=100).contains(&cfg.volume_limit) {
             // Reset, never clamped: the doc comment above says why.
+            tracing::warn!(
+                "volume_limit {} is outside 1..=100; resetting to the default {}",
+                cfg.volume_limit,
+                default_volume_limit()
+            );
             cfg.volume_limit = default_volume_limit();
         }
         cfg.hotkeys.normalize();
