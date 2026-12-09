@@ -502,6 +502,18 @@ fn import_legacy_file(new_path: &Path, legacy_path: &Path) -> Option<AppConfig> 
     Some(cfg)
 }
 
+/// Write `bytes` to a freshly staged file and flush them to stable storage
+/// before returning. Shared by the atomic save (staged sibling + rename) and
+/// the corrupt-config backup: a backup that is not durable is no backup at
+/// all — a crash after the reset lands can lose the only copy of the file
+/// being replaced.
+fn stage_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut file = std::fs::File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
 impl AppConfig {
     /// Returns the cached config file path.
     #[must_use]
@@ -677,7 +689,7 @@ impl AppConfig {
             .map_or_else(|| "config.json".into(), |n| n.to_string_lossy().to_string());
         let backup = path.with_file_name(format!("{file_name}.bak.{}", unique_token()));
         let mut def = Self::default();
-        match std::fs::write(&backup, bytes) {
+        match stage_file(&backup, bytes) {
             Ok(()) => {
                 // Reset only once the offending bytes are safe elsewhere: this
                 // rewrite destroys them, and the warning above promised a backup.
@@ -733,11 +745,7 @@ impl AppConfig {
         // its own it can land with the new name and old or empty contents after
         // a power loss — the one way a settings file loses everything. Small
         // and rare (user actions only), so the fsync is worth it here.
-        let staged = std::fs::File::create(&tmp_path).and_then(|mut file| {
-            use std::io::Write as _;
-            file.write_all(body.as_bytes())?;
-            file.sync_all()
-        });
+        let staged = stage_file(&tmp_path, body.as_bytes());
         // On Windows rename uses MoveFileExW(REPLACE_EXISTING) and atomically replaces.
         // Any failure removes the staged copy: the token is unique per call, so
         // a leftover is never reclaimed and one accumulates per failed save.
