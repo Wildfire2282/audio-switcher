@@ -86,40 +86,49 @@ fn prune_old_logs(dir: &std::path::Path, now: std::time::SystemTime) {
 /// show-dialog-and-exit panic hook. Idempotent best effort: when the log
 /// file cannot be opened, diagnostics still reach the dialog on panic.
 pub fn init() {
-    let log_path = log_file_path();
-    if let Some(parent) = log_path.parent() {
-        // Best effort: `open_log_file` below is what reports a real failure.
-        let _ = std::fs::create_dir_all(parent);
-    }
-    match open_log_file(&log_path) {
-        Ok(file) => {
-            // File sink only: `windows_subsystem = "windows"` detaches stdio, so
-            // a console layer would be invisible; the file is the record.
-            let subscriber = tracing_subscriber::fmt()
-                .with_max_level(max_level())
-                .with_writer(std::sync::Mutex::new(file))
-                .finish();
-            let _ = tracing::subscriber::set_global_default(subscriber);
+    // Actually idempotent (the doc above is the contract): a second call
+    // must not re-open the log file, replace the subscriber, or install a
+    // second panic hook over the first.
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        let log_path = log_file_path();
+        if let Some(parent) = log_path.parent() {
+            // Best effort: `open_log_file` below is what reports a real failure.
+            let _ = std::fs::create_dir_all(parent);
         }
-        Err(e) => {
-            let _ = INIT_FAILURE.set(e.to_string());
+        match open_log_file(&log_path) {
+            Ok(file) => {
+                // File sink only: `windows_subsystem = "windows"` detaches stdio, so
+                // a console layer would be invisible; the file is the record.
+                let subscriber = tracing_subscriber::fmt()
+                    .with_max_level(max_level())
+                    .with_writer(std::sync::Mutex::new(file))
+                    .finish();
+                let _ = tracing::subscriber::set_global_default(subscriber);
+            }
+            Err(e) => {
+                let _ = INIT_FAILURE.set(e.to_string());
+            }
         }
-    }
 
-    std::panic::set_hook(Box::new(|info| {
-        let msg = format!(
-            "{} hit an unexpected error and must exit.\n\n{info}{}",
-            crate::TOOL_DISPLAY_NAME,
-            failure_note(INIT_FAILURE.get().map(String::as_str))
-        );
-        tracing::error!("panic: {info}");
-        crate::platform::dialog::show_critical(&msg);
-        std::process::exit(1);
-    }));
+        std::panic::set_hook(Box::new(|info| {
+            let msg = format!(
+                "{} hit an unexpected error and must exit.\n\n{info}{}",
+                crate::TOOL_DISPLAY_NAME,
+                failure_note(INIT_FAILURE.get().map(String::as_str))
+            );
+            // No `tracing::error!` here: the hook may be running on a thread
+            // that panicked inside a tracing write, and taking the sink lock
+            // again would deadlock the exit. The formatted `info` already
+            // reaches the dialog (and, via the hook's own output, the record).
+            crate::platform::dialog::show_critical(&msg);
+            std::process::exit(1);
+        }));
 
-    tracing::debug!("logging to {}", log_file_path().display());
+        tracing::debug!("logging to {}", log_file_path().display());
 
-    prune_old_logs(&log_dir(), std::time::SystemTime::now());
+        prune_old_logs(&log_dir(), std::time::SystemTime::now());
+    });
 }
 
 /// Daily log file: day-indexed name gives rotation without a date library
@@ -140,8 +149,12 @@ fn open_log_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
 }
 
 fn log_dir() -> std::path::PathBuf {
+    // Same hardening as the config lookup chain: a relative or empty
+    // `LOCALAPPDATA` would otherwise put logs in the process CWD.
     let base = std::env::var("LOCALAPPDATA")
-        .map_or_else(|_| std::env::temp_dir(), std::path::PathBuf::from);
+        .ok()
+        .filter(|v| std::path::Path::new(v).is_absolute())
+        .map_or_else(std::env::temp_dir, std::path::PathBuf::from);
     base.join(crate::TOOL_ID).join("logs")
 }
 
