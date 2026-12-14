@@ -86,6 +86,9 @@ pub struct App<B: AudioBackend = WasapiBackend> {
     volume_known: bool,
     cached_mute: bool,
     cached_device: Option<AudioDevice>,
+    /// Default capture endpoint mirrored for the menu check, kept across a
+    /// failed snapshot read the same way as `cached_device`.
+    cached_input_device: Option<AudioDevice>,
     /// Hide deadline for the volume overlay; `None` while nothing is shown.
     osd_deadline: Option<Instant>,
     /// Lazily-created volume overlay; `None` means "no overlay" (the wheel and
@@ -206,6 +209,7 @@ impl<B: AudioBackend> App<B> {
             volume_known,
             cached_mute,
             cached_device: snap.default_device.clone(),
+            cached_input_device: snap.default_input_device.clone(),
             osd_deadline: None,
             osd,
             _com: com,

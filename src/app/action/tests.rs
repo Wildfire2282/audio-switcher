@@ -47,6 +47,26 @@ fn the_volume_limit_entries_store_the_preset_and_the_cap() {
     assert_eq!(clamp_volume(80, &cfg), 80, "off means uncapped");
 }
 
+/// Re-selecting the installed startup mode is a no-op, so a checked
+/// Administrator entry does not prompt for elevation again; an unreadable
+/// installed state still reaches the platform error path.
+#[test]
+fn selecting_the_installed_autostart_mode_needs_no_change() {
+    assert!(!autostart_change_needed(
+        Some(AutostartMode::Admin),
+        AutostartMode::Admin
+    ));
+    assert!(!autostart_change_needed(
+        Some(AutostartMode::Off),
+        AutostartMode::Off
+    ));
+    assert!(autostart_change_needed(
+        Some(AutostartMode::User),
+        AutostartMode::Admin
+    ));
+    assert!(autostart_change_needed(None, AutostartMode::Admin));
+}
+
 /// The mute rule, taken from the shell's own volume keys: up lifts mute, down
 /// leaves it, and neither does anything while already unmuted.
 #[test]

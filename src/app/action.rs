@@ -41,8 +41,24 @@ impl<B: AudioBackend> App<B> {
         if snap.volume.is_some() && snap.mute.is_some() {
             self.volume_known = true;
         }
-        let def_id = snap.default_device.as_ref().map(|d| d.id.as_str());
-        let def_input_id = snap.default_input_device.as_ref().map(|d| d.id.as_str());
+        // A failed snapshot keeps the last known device: the menu's default
+        // check and the overlay name would otherwise vanish on a transient
+        // AudioSrv failure, while the device list itself is retained. An empty
+        // list is a real "no endpoints", which does clear it. Resolve both
+        // mirrors before building the menu state so the check and the cached
+        // device cannot disagree.
+        self.cached_device = next_default_device(
+            self.cached_device.take(),
+            snap.default_device.clone(),
+            &snap.devices,
+        );
+        self.cached_input_device = next_default_device(
+            self.cached_input_device.take(),
+            snap.default_input_device.clone(),
+            &snap.input_devices,
+        );
+        let def_id = self.cached_device.as_ref().map(|d| d.id.as_str());
+        let def_input_id = self.cached_input_device.as_ref().map(|d| d.id.as_str());
         let autostart = autostart_state();
         // In-place menu update; rebuilds only when the device list changed.
         self.tray.sync_menu(&MenuState {
@@ -55,15 +71,6 @@ impl<B: AudioBackend> App<B> {
             autostart,
             ui_lang: self.ui_lang,
         });
-        // A failed snapshot keeps the last known device too: the menu's default
-        // check and the overlay name would otherwise vanish on a transient
-        // AudioSrv failure, while the device list itself is retained. An empty
-        // list is a real "no endpoints", which does clear it.
-        self.cached_device = next_default_device(
-            self.cached_device.take(),
-            snap.default_device.clone(),
-            &snap.devices,
-        );
         self.tray.update_icon_if_changed(self.cached_mute);
         self.refresh_osd_if_visible();
     }
@@ -279,6 +286,15 @@ impl<B: AudioBackend> App<B> {
     /// Runs on the UI thread: `schtasks` costs ~100 ms, and a short stall right
     /// after the click beats a state update the user cannot correlate with it.
     fn apply_autostart_mode(&mut self, mode: AutostartMode) {
+        // Re-selecting the installed mode must not raise a consent prompt (or
+        // rewrite the startup entry) just because the item stays clickable.
+        if !autostart_change_needed(autostart_state(), mode) {
+            if self.cfg.autostart_mode != mode {
+                self.cfg.autostart_mode = mode;
+                self.save_and_refresh();
+            }
+            return;
+        }
         match crate::platform::set_autostart_mode(mode) {
             Ok(()) => {
                 self.cfg.autostart_mode = mode;
@@ -300,10 +316,12 @@ impl<B: AudioBackend> App<B> {
 
     /// Toggle the default output device's mute.
     pub(super) fn toggle_mute(&mut self) {
-        // The overlay reads the mirror; a placeholder read would show the wrong
-        // volume for the rest of the card. The mute write and its icon still go
-        // through — only the card is withheld until a volume read succeeds.
-        self.ensure_volume_known();
+        // Without a real read the mirror is a placeholder: toggling a guessed
+        // mute could write the state that is already there and then show the
+        // opposite state in the menu and tray icon.
+        if !self.ensure_volume_known() {
+            return;
+        }
         let target = !self.cached_mute;
         if let Err(e) = self.backend.set_mute(target) {
             tracing::warn!("set_mute failed: {e}");
@@ -456,6 +474,15 @@ impl<B: AudioBackend> App<B> {
             HotkeyAction::PrevDevice => self.cycle_device(-1),
         }
     }
+}
+
+/// Whether selecting `mode` has to touch the installed startup mechanism.
+///
+/// An unreadable installed state (`None`) still attempts the change: the
+/// platform layer reports the failure instead of silently treating it as a
+/// match.
+fn autostart_change_needed(installed: Option<AutostartMode>, mode: AutostartMode) -> bool {
+    installed != Some(mode)
 }
 
 /// Whether a volume gesture lifts mute.
