@@ -1,13 +1,12 @@
 //! Windows platform abstractions: guards, shell, dialogs, pump, autostart.
 //!
 //! `platform/*` modules reference each other along these edges: `dialog`
-//! (message boxes) is called by `shell` and by `logging`'s panic hook;
-//! `shell` borrows `autostart`'s exe path and `task` calls
-//! `shell`'s elevating execute; `pump` records hotkeys via `hotkey`;
-//! `mouse_hook` reads the pump's UI-thread id; `osd`'s painter reads
-//! `theme` and the `ui::osd` content DTOs; `utf16` is the shared UTF-16
-//! boundary conversion. Those edges are noted on the callee side per the
-//! module contract.
+//! (message boxes) is called by `shell`, `autostart` and `logging`'s panic
+//! hook; `autostart`'s task helper calls `shell`'s elevating execute; `pump`
+//! records hotkeys via `hotkey`; `mouse_hook` reads the pump's UI-thread id;
+//! `osd`'s painter reads `theme` and the `ui::osd` content DTOs; `utf16` is
+//! the shared UTF-16 boundary conversion. Those edges are noted on the
+//! callee side per the module contract.
 
 pub(crate) mod autostart;
 pub(crate) mod com;

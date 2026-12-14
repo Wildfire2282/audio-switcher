@@ -67,7 +67,8 @@ impl TrayWrapper {
     ///
     /// # Errors
     ///
-    /// Returns [`TrayError::Build`] when the tray icon cannot be created, and
+    /// Returns [`TrayError::Build`] when the tray icon cannot be created,
+    /// [`TrayError::Icon`] when the embedded icon bytes are rejected, and
     /// [`TrayError::Menu`] when the menu itself cannot be built.
     pub(crate) fn new(state: &MenuState<'_>) -> Result<Self, TrayError> {
         let handles = build_menu(state)?;

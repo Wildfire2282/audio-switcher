@@ -330,7 +330,7 @@ pub(super) fn startup_approved_state(data: &[u8]) -> bool {
     data.first().is_none_or(|state| (*state & 1) == 0)
 }
 
-/// Apply the current-user `Run` value, then drop the pre-scheme names.
+/// Apply the current-user `Run` value.
 ///
 /// [`enable_run_value`]/[`disable_run_value`] replace what `auto-launch` did for
 /// this one call site: the `Run` command plus the `StartupApproved` marker. The
