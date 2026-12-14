@@ -93,7 +93,17 @@ fn strip_trailing_commas(text: &str) -> String {
             out.push(c);
         } else if c == ',' {
             let next = chars[i + 1..].iter().find(|next| !next.is_whitespace());
-            if !matches!(next, Some(']') | Some('}')) {
+            let prev = chars[..i]
+                .iter()
+                .rev()
+                .copied()
+                .find(|prev| !prev.is_whitespace());
+            // A comma directly after an opener or another comma is a syntax
+            // error, not a trailing comma: removing it would make `[,]` and
+            // `{,}` parse as empty containers.
+            let trailing = matches!(next, Some(']') | Some('}'))
+                && !matches!(prev, Some('{' | '[' | ',' | ':'));
+            if !trailing {
                 out.push(c);
             }
         } else {

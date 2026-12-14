@@ -521,6 +521,13 @@ fn jsonc_quirks_neither_glue_tokens_nor_reset_the_file() {
         br#"{"a":",]}"}"#.to_vec()
     );
 
+    // A leading or doubled comma stays in place so the file fails loudly
+    // instead of parsing as an empty container.
+    assert_eq!(strip_json_comments(b"[,]"), b"[,]".to_vec());
+    assert_eq!(strip_json_comments(b"{,}"), b"{,}".to_vec());
+    assert_eq!(strip_json_comments(b"[1,,]"), b"[1,,]".to_vec());
+    assert_eq!(strip_json_comments(b"[1,]"), b"[1]".to_vec());
+
     // A block comment between digits must not glue them into a new number:
     // `2/*x*/5` is not `25`, so the file fails loudly instead of parsing as
     // a limit nobody chose.
