@@ -95,4 +95,7 @@ fn total_step_sign_and_scaling() {
     assert_eq!(WheelState::total_step(-240, 5), -10);
     // An empty accumulator is not a notch in the +1 direction.
     assert_eq!(WheelState::total_step(0, 5), 0);
+    // A huge per-tick step saturates instead of falling back to 1.
+    assert_eq!(WheelState::total_step(120, u32::MAX), i32::MAX);
+    assert_eq!(WheelState::total_step(-120, u32::MAX), -i32::MAX);
 }

@@ -77,7 +77,7 @@ impl WheelState {
             return 0;
         }
         let sign: i64 = if delta > 0 { 1 } else { -1 };
-        let step = i64::from(i32::try_from(step_per_tick).unwrap_or(1));
+        let step = i64::from(i32::try_from(step_per_tick).unwrap_or(i32::MAX));
         let ticks = i64::from(delta.unsigned_abs() / 120);
         let magnitude = if ticks == 0 {
             step
