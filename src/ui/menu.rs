@@ -64,7 +64,7 @@ pub(crate) mod id {
     #[must_use]
     pub(crate) fn parse_vol_preset(id: &str) -> Option<u32> {
         let v = id.strip_prefix("vol_")?.parse::<u32>().ok()?;
-        super::VOLUME_PRESETS.contains(&v).then_some(v)
+        (super::VOLUME_PRESETS.contains(&v) && vol_preset(v) == id).then_some(v)
     }
 }
 

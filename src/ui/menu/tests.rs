@@ -58,6 +58,8 @@ fn vol_preset_round_trip() {
         assert_eq!(id::parse_vol_preset(&menu_id), Some(*preset));
     }
     assert_eq!(id::parse_vol_preset("vol_30"), None);
+    assert_eq!(id::parse_vol_preset("vol_025"), None);
+    assert_eq!(id::parse_vol_preset("vol_+25"), None);
     assert_eq!(id::parse_vol_preset("vol_x"), None);
     assert_eq!(id::parse_vol_preset("mute"), None);
 }
